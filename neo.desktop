@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Neo
+Comment=File manager
+Exec=/home/bagus/.local/bin/neo %f
+Icon=neo
+Terminal=false
+Categories=System;FileTools;FileManager;
+MimeType=inode/directory;
+StartupWMClass=neo

@@ -1,0 +1,378 @@
+//! Sistem ikon Neo: folder/berkas multi-layer SVG (alpha mask GPUI
+//! diwarnai per layer), badge status, pill ekstensi, chip tag.
+
+use std::path::Path;
+
+use gpui_kit::prelude::*;
+use gpui_kit::*;
+
+pub mod palette {
+    use gpui_kit::{rgb, rgba, Rgba};
+    pub fn white() -> Rgba { rgb(0xffffff) }
+    pub fn canvas() -> Rgba { rgb(0xf8fafc) }
+    pub fn hover_bg() -> Rgba { rgb(0xf1f5f9) }
+    pub fn border_subtle() -> Rgba { rgb(0xcbd5e1) }
+    pub fn text_primary() -> Rgba { rgb(0x1e293b) }
+    pub fn slate() -> Rgba { rgb(0x64748b) }
+    pub fn fold_fill() -> Rgba { rgb(0xe2e8f0) }
+    pub fn azure() -> Rgba { rgb(0x288eff) }
+    pub fn cobalt() -> Rgba { rgb(0x105ac2) }
+    pub fn sky_tab() -> Rgba { rgb(0x8ec5ff) }
+    pub fn folder_fill() -> Rgba { rgb(0xe6f2ff) }
+    pub fn selected_bg() -> Rgba { rgb(0xeff6ff) }
+    pub fn hidden_fill() -> Rgba { rgba(0xf1f5f988) }
+    pub fn hidden_stroke() -> Rgba { rgb(0x94a3b8) }
+    pub fn coral() -> Rgba { rgb(0xef4444) }
+}
+use palette as p;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FolderKind {
+    Plain, Home, Desktop, Documents, Downloads, Music, Pictures, Videos, Projects,
+}
+
+impl FolderKind {
+    pub fn from_path(path: &Path, home: &Path) -> Self {
+        if path == home {
+            return FolderKind::Home;
+        }
+        if path.parent() != Some(home) {
+            return FolderKind::Plain;
+        }
+        match path.file_name().map(|n| n.to_string_lossy().into_owned()).as_deref() {
+            Some("Desktop") => FolderKind::Desktop,
+            Some("Documents" | "Dokumen") => FolderKind::Documents,
+            Some("Downloads" | "Unduhan") => FolderKind::Downloads,
+            Some("Music" | "Musik") => FolderKind::Music,
+            Some("Pictures" | "Gambar") => FolderKind::Pictures,
+            Some("Videos" | "Video") => FolderKind::Videos,
+            Some("Projects" | "Proyek") => FolderKind::Projects,
+            _ => FolderKind::Plain,
+        }
+    }
+
+    pub fn glyph_path(self) -> Option<&'static str> {
+        Some(match self {
+            FolderKind::Plain => return None,
+            FolderKind::Home => "glyphs/home.svg",
+            FolderKind::Desktop => "glyphs/desktop.svg",
+            FolderKind::Documents => "glyphs/document.svg",
+            FolderKind::Downloads => "glyphs/download.svg",
+            FolderKind::Music => "glyphs/music.svg",
+            FolderKind::Pictures => "glyphs/image.svg",
+            FolderKind::Videos => "glyphs/video.svg",
+            FolderKind::Projects => "glyphs/code.svg",
+        })
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum StatusBadge {
+    Symlink, Locked, Hidden, Broken,
+}
+
+impl StatusBadge {
+    /// Prioritas: Broken > Locked > Symlink > Hidden.
+    pub fn resolve(broken: bool, locked: bool, symlink: bool, hidden: bool) -> Option<Self> {
+        if broken { Some(StatusBadge::Broken) }
+        else if locked { Some(StatusBadge::Locked) }
+        else if symlink { Some(StatusBadge::Symlink) }
+        else if hidden { Some(StatusBadge::Hidden) }
+        else { None }
+    }
+
+    fn glyph_path(self) -> &'static str {
+        match self {
+            StatusBadge::Symlink => "glyphs/symlink.svg",
+            StatusBadge::Locked => "glyphs/lock.svg",
+            StatusBadge::Hidden => "glyphs/eye-off.svg",
+            StatusBadge::Broken => "glyphs/warning.svg",
+        }
+    }
+
+    fn ring(self) -> Rgba {
+        match self {
+            StatusBadge::Broken => p::coral(),
+            StatusBadge::Hidden => p::border_subtle(),
+            _ => p::azure(),
+        }
+    }
+
+    fn glyph_color(self) -> Rgba {
+        match self {
+            StatusBadge::Broken => p::coral(),
+            StatusBadge::Hidden => p::slate(),
+            _ => p::cobalt(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FileCategory {
+    Generic, Text, Pdf, Code, Archive, Image, Audio, Video, Model3D,
+}
+
+impl FileCategory {
+    pub fn from_extension(ext: &str) -> Self {
+        match ext.to_ascii_lowercase().as_str() {
+            "txt" | "md" | "markdown" | "log" | "csv" | "toml" | "yaml" | "yml"
+            | "ini" | "cfg" | "conf" => FileCategory::Text,
+            "pdf" => FileCategory::Pdf,
+            "rs" | "ts" | "tsx" | "js" | "jsx" | "py" | "go" | "c" | "cpp" | "h"
+            | "hpp" | "json" | "html" | "css" | "sh" | "sql" | "lua" | "zig"
+            | "javascript" | "typescript" | "python" => FileCategory::Code,
+            "zip" | "tar" | "gz" | "xz" | "7z" | "rar" | "zst" | "bz2" => FileCategory::Archive,
+            "png" | "jpg" | "jpeg" | "webp" | "svg" | "gif" | "bmp" | "ico"
+            | "avif" => FileCategory::Image,
+            "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "opus" => FileCategory::Audio,
+            "mp4" | "mkv" | "webm" | "mov" | "avi" | "wmv" => FileCategory::Video,
+            "fbx" | "obj" | "gltf" | "glb" | "blend" | "stl" | "dae" => FileCategory::Model3D,
+            _ => FileCategory::Generic,
+        }
+    }
+
+    pub fn accent(self) -> Rgba {
+        match self {
+            FileCategory::Generic | FileCategory::Text => p::slate(),
+            FileCategory::Pdf => rgb(0xef4444),
+            FileCategory::Code => p::azure(),
+            FileCategory::Archive => rgb(0xf59e0b),
+            FileCategory::Image => rgb(0x0ea5e9),
+            FileCategory::Audio => rgb(0x8b5cf6),
+            FileCategory::Video => rgb(0xec4899),
+            FileCategory::Model3D => rgb(0x10b981),
+        }
+    }
+
+    pub fn glyph_color(self) -> Rgba {
+        match self {
+            FileCategory::Generic => rgb(0x94a3b8),
+            FileCategory::Text => rgb(0x94a3b8),
+            FileCategory::Pdf => rgb(0xf87171),
+            other => other.accent(),
+        }
+    }
+
+    fn glyph_path(self) -> Option<&'static str> {
+        Some(match self {
+            FileCategory::Generic => return None,
+            FileCategory::Text => "glyphs/text-lines.svg",
+            FileCategory::Pdf => "glyphs/document.svg",
+            FileCategory::Code => "glyphs/code-slash.svg",
+            FileCategory::Archive => "glyphs/archive-zip.svg",
+            FileCategory::Image => "glyphs/image.svg",
+            FileCategory::Audio => "glyphs/waveform.svg",
+            FileCategory::Video => "glyphs/video.svg",
+            FileCategory::Model3D => "glyphs/cube-3d.svg",
+        })
+    }
+}
+
+pub fn badge_label_for_extension(ext: &str) -> Option<String> {
+    let lower = ext.to_ascii_lowercase();
+    if FileCategory::from_extension(&lower) == FileCategory::Generic {
+        return None;
+    }
+    let label = match lower.as_str() {
+        "markdown" => "MD",
+        "javascript" => "JS",
+        "typescript" => "TS",
+        "python" => "PY",
+        "jpeg" => "JPG",
+        "blend" => "BLND",
+        "tiled-project" | "tiled-session" => "TLD",
+        other => return Some(other.to_ascii_uppercase().chars().take(4).collect()),
+    };
+    Some(label.to_string())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NeoTag {
+    Penting, Kerja, Selesai, Arsip,
+}
+
+impl NeoTag {
+    pub const ALL: [NeoTag; 4] = [NeoTag::Penting, NeoTag::Kerja, NeoTag::Selesai, NeoTag::Arsip];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            NeoTag::Penting => "Penting",
+            NeoTag::Kerja => "Kerja",
+            NeoTag::Selesai => "Selesai",
+            NeoTag::Arsip => "Arsip",
+        }
+    }
+
+    pub fn from_label(label: &str) -> Option<Self> {
+        NeoTag::ALL.into_iter().find(|t| t.label() == label)
+    }
+
+    pub fn dot_color(self) -> Rgba {
+        match self {
+            NeoTag::Penting => rgb(0xef4444),
+            NeoTag::Kerja => rgb(0xf59e0b),
+            NeoTag::Selesai => rgb(0x10b981),
+            NeoTag::Arsip => rgb(0x8b5cf6),
+        }
+    }
+
+    pub fn bg_color(self) -> Rgba {
+        match self {
+            NeoTag::Penting => rgb(0xfee2e2),
+            NeoTag::Kerja => rgb(0xfef3c7),
+            NeoTag::Selesai => rgb(0xd1fae5),
+            NeoTag::Arsip => rgb(0xede9fe),
+        }
+    }
+
+    pub fn text_color(self) -> Rgba {
+        match self {
+            NeoTag::Penting => rgb(0xb91c1c),
+            NeoTag::Kerja => rgb(0xb45309),
+            NeoTag::Selesai => rgb(0x047857),
+            NeoTag::Arsip => rgb(0x6d28d9),
+        }
+    }
+}
+
+fn layer(path: &'static str, color: Rgba) -> impl IntoElement {
+    svg().path(path).absolute().inset_0().size_full().text_color(color)
+}
+
+fn badge_circle(glyph: &'static str, ring: Rgba, glyph_color: Rgba, height: f32, halo_bg: Rgba) -> Div {
+    let size = (height * 0.48).max(16.);
+    let glyph_size = (size * 0.56).max(9.);
+    div()
+        .absolute().right(px(-4.)).bottom(px(-4.))
+        .size(px(size)).rounded_full()
+        .bg(halo_bg)
+        .flex().items_center().justify_center()
+        .child(
+            div().size(px(size - 4.)).rounded_full().bg(p::white())
+                .border_2().border_color(ring)
+                .flex().items_center().justify_center()
+                .child(svg().path(glyph).size(px(glyph_size)).text_color(glyph_color)),
+        )
+}
+
+pub fn neo_folder_icon(
+    kind: FolderKind,
+    is_hidden: bool,
+    status: Option<StatusBadge>,
+    height: f32,
+    halo_bg: Rgba,
+) -> Div {
+    let width = height * 64. / 56.;
+    let badge = if height >= 26. {
+        if let Some(status) = status {
+            Some(badge_circle(status.glyph_path(), status.ring(), status.glyph_color(), height, halo_bg))
+        } else if let Some(glyph) = kind.glyph_path() {
+            Some(badge_circle(glyph, p::azure(), p::cobalt(), height, halo_bg))
+        } else if is_hidden {
+            let s = StatusBadge::Hidden;
+            Some(badge_circle(s.glyph_path(), s.ring(), s.glyph_color(), height, halo_bg))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    div()
+        .relative().flex_none()
+        .w(px(width)).h(px(height))
+        .when(!is_hidden, |d| d.child(layer("folder/back-fill.svg", p::sky_tab())))
+        .child(layer(
+            "folder/front-fill.svg",
+            if is_hidden { p::hidden_fill() } else { p::folder_fill() },
+        ))
+        .child(layer(
+            if is_hidden { "folder/hidden-stroke.svg" } else { "folder/stroke.svg" },
+            if is_hidden { p::hidden_stroke() } else { p::azure() },
+        ))
+        .children(badge)
+}
+
+pub fn neo_file_icon(
+    category: FileCategory,
+    ext_badge: Option<&str>,
+    is_hidden: bool,
+    status: Option<StatusBadge>,
+    height: f32,
+    halo_bg: Rgba,
+) -> Div {
+    let width = height * 48. / 56.;
+    let glyph_size = (height * 0.38).max(12.);
+    div()
+        .relative().flex_none()
+        .w(px(width)).h(px(height))
+        .child(layer("file/fill.svg", p::white()))
+        .child(layer("file/fold-fill.svg", p::fold_fill()))
+        .child(layer(
+            "file/stroke.svg",
+            if is_hidden { p::hidden_stroke() } else { p::slate() },
+        ))
+        .when_some(category.glyph_path(), |d, glyph| {
+            d.child(
+                div().absolute().inset_0().flex().items_center().justify_center().pb(px(height * 0.12))
+                    .child(svg().path(glyph).size(px(glyph_size)).text_color(category.glyph_color())),
+            )
+        })
+        .when(height >= 28., |d| match ext_badge {
+            Some(ext) => d.child(
+                div().absolute().left_0().right_0().bottom(px(-4.))
+                    .flex().justify_center()
+                    .child(
+                        div().px(px(6.)).py(px(1.5)).rounded_full()
+                            .bg(category.accent())
+                            .text_size(px((height * 0.19).round().max(9.)))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(p::white())
+                            .child(ext.to_string()),
+                    ),
+            ),
+            None => d,
+        })
+        .when(height >= 26., |d| match status {
+            Some(status) => d.child(
+                div().absolute().right(px(-6.)).top(px(-4.))
+                    .child(badge_circle(
+                        status.glyph_path(), status.ring(), status.glyph_color(),
+                        height * 0.8, halo_bg,
+                    )),
+            ),
+            None => d,
+        })
+}
+
+pub fn neo_image_thumbnail(source: PathBufSource, height: f32) -> Div {
+    let width = height * 64. / 50.;
+    div()
+        .flex_none().w(px(width)).h(px(height))
+        .bg(p::white()).p(px(2.5)).rounded(px(8.))
+        .border_1().border_color(p::border_subtle())
+        .child(
+            div().size_full().rounded(px(5.5)).overflow_hidden()
+                .child(img(source.0).size_full().object_fit(ObjectFit::Cover)),
+        )
+}
+
+/// Pembungkus path thumbnail agar signature tetap ringkas.
+pub struct PathBufSource(pub std::path::PathBuf);
+
+pub fn neo_tag_chip(tag: NeoTag, active: bool) -> Div {
+    div()
+        .flex().items_center().gap(px(6.)).px(px(10.)).py(px(3.))
+        .rounded_full()
+        .when(active, |d| d.bg(tag.bg_color()).border_1().border_color(tag.dot_color()))
+        .when(!active, |d| d.bg(p::white()).border_1().border_color(p::border_subtle()))
+        .child(div().size(px(7.)).rounded_full().bg(tag.dot_color()))
+        .child(
+            div().text_size(px(12.)).font_weight(FontWeight::MEDIUM)
+                .text_color(if active { tag.text_color() } else { p::text_primary() })
+                .child(tag.label()),
+        )
+}
+
+pub fn neo_tag_dot(tag: NeoTag) -> Div {
+    div().size(px(8.)).rounded_full().bg(tag.dot_color())
+}
