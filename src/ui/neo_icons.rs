@@ -347,13 +347,17 @@ pub fn neo_file_icon(
 }
 
 pub fn neo_image_thumbnail(source: PathBufSource, height: f32) -> Div {
+    // One consistent frame in both themes: theme card + outline hairline,
+    // padding/radius scale with size (list 22px vs grid 44px).
     let width = height * 64. / 50.;
+    let pad = (height * 0.055).clamp(1., 2.5);
+    let radius = (height * 0.18).clamp(4., 8.);
     div()
         .flex_none().w(px(width)).h(px(height))
-        .bg(p::white()).p(px(2.5)).rounded(px(8.))
-        .border_1().border_color(p::border_subtle())
+        .bg(rgb(theme().card)).p(px(pad)).rounded(px(radius))
+        .border_1().border_color(rgb(theme().outline))
         .child(
-            div().size_full().rounded(px(5.5)).overflow_hidden()
+            div().size_full().rounded(px((radius - pad).max(2.))).overflow_hidden()
                 .child(img(source.0).size_full().object_fit(ObjectFit::Cover)),
         )
 }

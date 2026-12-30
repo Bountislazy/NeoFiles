@@ -307,6 +307,27 @@ fn home_dir() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "C:\\" } else { "/" }))
 }
+fn owner_of(path: &std::path::Path) -> String {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let Ok(m) = std::fs::symlink_metadata(path) {
+            let lookup = |file: &str, id: u32| -> String {
+                std::fs::read_to_string(file).ok()
+                    .and_then(|t| t.lines().find_map(|l| {
+                        let mut f = l.split(':');
+                        let name = f.next()?;
+                        let _ = f.next()?;
+                        (f.next()?.parse::<u32>().ok()? == id).then(|| name.to_string())
+                    }))
+                    .unwrap_or_else(|| id.to_string())
+            };
+            return format!("{}:{}", lookup("/etc/passwd", m.uid()), lookup("/etc/group", m.gid()));
+        }
+    }
+    format!("{0}:{0}", user_name())
+}
+
 fn user_name() -> String {
     std::env::var("USER")
         .or_else(|_| std::env::var("USERNAME"))
@@ -767,7 +788,7 @@ fn list_mounts() -> Vec<Mount> {
         let label = if mount == "/home" {
             "Home".to_string()
         } else if mount == "/" {
-            format!("Sistem Berkas ({})", dev.rsplit('/').next().unwrap_or(dev))
+            "Sistem".to_string()
         } else {
             path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| mount.clone())
         };
@@ -1415,38 +1436,43 @@ fn trash_one_progress(path: &Path, job: &JobShared) -> std::io::Result<PathBuf> 
 
 
 fn smart_label(name: &str, max_chars: usize) -> String {
-    if name.chars().count() <= max_chars {
-        return name.to_string();
+    let max_chars = max_chars.max(8);
+    if name.chars().count() <= max_chars { return name.to_string(); }
+    // Preserve a short extension; ellipsis only at the end of line 2,
+    // never middle-truncation that hides the meaningful middle of a name.
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() && (1..=6).contains(&ext.chars().count())
+            && !ext.contains(char::is_whitespace) => (stem, format!(".{ext}")),
+        _ => (name, String::new()),
+    };
+    let chars: Vec<char> = stem.chars().collect();
+    if chars.len() <= max_chars {
+        // Stem fits one line but stem+ext does not: wrap ext to line 2 if needed.
+        if chars.len() + ext.chars().count() <= max_chars { return name.to_string(); }
+        let keep = max_chars.saturating_sub(ext.chars().count() + 1);
+        let head: String = chars.iter().take(keep).collect();
+        return format!("{}\n{}…{}", head.trim_end_matches([' ', '-', '_']), "", ext)
+            .replace("\n…", "\n…");
     }
-    // prefer break at separator near the middle for 2-line wrap
-    let chars: Vec<char> = name.chars().collect();
-    let mid = chars.len() / 2;
-    let mut best: Option<usize> = None;
-    for (i, c) in chars.iter().enumerate() {
-        if matches!(c, ' ' | '-' | '_' | '.') && i > 2 && i < chars.len() - 2 {
-            if best.map(|b| (i as isize - mid as isize).abs()
-                < (b as isize - mid as isize).abs()).unwrap_or(true) {
-                best = Some(i);
-            }
-        }
+    // First line: break at the last separator that still fills the line
+    // reasonably; hard-break only for a single very long token.
+    let lo = (max_chars as f32 * 0.55) as usize;
+    let mut brk = max_chars;
+    for i in (lo..=max_chars.min(chars.len() - 1)).rev() {
+        if matches!(chars[i - 1], ' ' | '-' | '_' | '.') { brk = i; break; }
     }
-    if let Some(i) = best {
-        let first: String = chars[..=i].iter().collect();
-        let second: String = chars[i + 1..].iter().collect();
-        if first.chars().count() <= max_chars && second.chars().count() <= max_chars {
-            return format!("{first}\n{second}");
-        }
+    let first: String = chars[..brk].iter().collect();
+    let first = first.trim_end_matches([' ', '-', '_']).to_string();
+    let rest: String = chars[brk..].iter().collect();
+    let rest = rest.trim_start_matches([' ', '-', '_']).to_string();
+    let rest_chars: Vec<char> = rest.chars().collect();
+    if rest_chars.len() + ext.chars().count() <= max_chars {
+        return format!("{first}\n{rest}{ext}");
     }
-    // middle truncation for single long token
-    let keep = max_chars.saturating_sub(1);
-    let head = keep / 2 + keep % 2;
-    let tail = keep / 2;
-    let h: String = chars.iter().take(head).collect();
-    let t: String = chars.iter().skip(chars.len() - tail).collect();
-    format!("{h}…{t}")
+    let keep = max_chars.saturating_sub(ext.chars().count() + 1);
+    let head: String = rest_chars.iter().take(keep).collect();
+    format!("{first}\n{}…{}", head.trim_end_matches([' ', '-', '_']), ext.trim_start_matches('.'))
 }
-
-
 
 fn tags_file() -> PathBuf { neo_config_dir().join("tags.txt") }
 
@@ -1687,6 +1713,7 @@ struct Neo {
     palette_open: bool,
     palette_input: Entity<InputState>,
     palette_query: String,
+    palette_ix: usize,
     bulk_open: bool,
     bulk_input: Entity<InputState>,
     quicklook: bool,
@@ -1701,6 +1728,10 @@ struct Neo {
     ai_result: Option<String>,
     ai_key_input: Entity<InputState>,
     settings_saved: String,
+    picker: bool,
+    picker_dir: bool,
+    picker_save: bool,
+    save_name_input: Entity<InputState>,
     watched: Arc<Mutex<PathBuf>>,
     _subs: Vec<Subscription>,
 }
@@ -1714,19 +1745,30 @@ impl Neo {
                 this.on_query_changed(cx);
             }
         });
-        let start = std::env::args().nth(1).map(PathBuf::from)
-            .filter(|p| p.is_dir())
-            .unwrap_or_else(home_dir);
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        let picker = args.iter().any(|a| a == "--picker");
+        let picker_dir = args.iter().any(|a| a == "--picker-dir");
+        let picker_save = args.iter().any(|a| a == "--picker-save");
+        let picker_name = args.iter()
+            .find_map(|a| a.strip_prefix("--picker-name=").map(|v| v.to_string()))
+            .unwrap_or_default();
+        let start = args.iter().find(|a| !a.starts_with("--"))
+            .map(PathBuf::from).filter(|p| p.is_dir()).unwrap_or_else(home_dir);
         let rename_input = cx.new(|cx| InputState::new(window, cx).placeholder("Nama baru"));
         let palette_input = cx.new(|cx| InputState::new(window, cx).placeholder("Ketik perintah…"));
         let palette_sub = cx.subscribe_in(&palette_input, window, |this, state, event, _, cx| {
             if matches!(event, InputEvent::Change) {
                 this.palette_query = state.read(cx).value().to_string();
+                this.palette_ix = 0;
                 cx.notify();
             }
         });
         let bulk_input = cx.new(|cx| InputState::new(window, cx).placeholder("Awalan nama, mis. Foto"));
         let ai_key_input = cx.new(|cx| InputState::new(window, cx).placeholder("Tempel API key (sk-…)"));
+        let save_name_input = cx.new(|cx| InputState::new(window, cx).placeholder("Nama berkas"));
+        if !picker_name.is_empty() {
+            save_name_input.update(cx, |state, cx| state.set_value(picker_name.clone(), window, cx));
+        }
         let saved = load_settings();
         let set_bool = |k: &str, d: bool| saved.get(k).map(|v| v == "1").unwrap_or(d);
         let path_input = cx.new(|cx| InputState::new(window, cx).placeholder("Ketik jalur lalu Enter…"));
@@ -1804,6 +1846,7 @@ impl Neo {
             palette_open: false,
             palette_input,
             palette_query: String::new(),
+            palette_ix: 0,
             bulk_open: false,
             bulk_input,
             quicklook: false,
@@ -1818,6 +1861,10 @@ impl Neo {
             ai_result: None,
             ai_key_input,
             settings_saved: String::new(),
+            picker,
+            picker_dir,
+            picker_save,
+            save_name_input,
             watched: Arc::new(Mutex::new(start.clone())),
             _subs: vec![sub, palette_sub],
         };
@@ -2143,8 +2190,42 @@ impl Neo {
         cx.notify();
     }
 
+    fn picker_confirm(&mut self, cx: &mut Context<Self>) {
+        if self.picker_dir {
+            let path = self.selected_entry().filter(|e| e.is_dir)
+                .map(|e| e.path).unwrap_or_else(|| self.cwd.clone());
+            println!("{}", path.display());
+            std::process::exit(0);
+        }
+        if self.picker_save {
+            let mut name = self.save_name_input.read(cx).value().to_string();
+            if name.trim().is_empty() {
+                if let Some(sel) = self.selected_entry().filter(|e| !e.is_dir) {
+                    name = sel.name.clone();
+                }
+            }
+            let name = name.trim();
+            if name.is_empty() { return; }
+            println!("{}", self.cwd.join(name).display());
+            std::process::exit(0);
+        }
+        let files: Vec<PathBuf> = self.selected_paths().into_iter()
+            .filter(|p| !p.is_dir()).collect();
+        if files.is_empty() { return; }
+        for f in files { println!("{}", f.display()); }
+        std::process::exit(0);
+    }
+
     fn open_entry(&mut self, entry: &Entry, cx: &mut Context<Self>) {
-        if PICKER.load(std::sync::atomic::Ordering::Relaxed) && !entry.is_dir {
+        if self.picker && !entry.is_dir {
+            if self.picker_dir {
+                return; // mode folder: berkas tidak bisa dipilih
+            }
+            if self.picker_save {
+                // klik ganda berkas lama = simpan menimpa nama itu
+                println!("{}", entry.path.display());
+                std::process::exit(0);
+            }
             println!("{}", entry.path.display());
             std::process::exit(0);
         }
@@ -2174,13 +2255,22 @@ impl Neo {
             }
         } else if mods.control {
             if !self.selected.remove(&path) {
-                self.selected.insert(path);
+                self.selected.insert(path.clone());
             }
             self.last_clicked_ix = ix;
         } else {
             self.selected.clear();
-            self.selected.insert(path);
+            self.selected.insert(path.clone());
             self.last_clicked_ix = ix;
+        }
+        if self.picker_save {
+            if let Some(name) = path.file_name().map(|n| n.to_string_lossy().to_string()) {
+                if !path.is_dir() {
+                    // nama diisi lewat render berikutnya tidak bisa (butuh window);
+                    // simpan ke status dan pakai saat konfirmasi bila input kosong
+                    self.status_msg = Some(name);
+                }
+            }
         }
         cx.notify();
     }
@@ -2919,6 +3009,10 @@ impl Neo {
 
     fn run_palette_command(&mut self, cmd: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.palette_open = false;
+        if cmd != "bulk-rename" {
+            // return keyboard focus to the root so shortcuts keep working
+            window.focus(&self.focus, cx);
+        }
         match cmd {
             "sidebar" => self.toggle_sidebar(cx),
             "inspector" => self.toggle_inspector(cx),
@@ -3198,12 +3292,12 @@ impl Neo {
                 None => entry_icon(entry, 44., halo),
             })
             .child(
-                div().w_full().max_w(px(100.)).text_center().max_h(px(34.)).overflow_hidden()
+                div().w_full().max_w(px((tile_w - 8.).max(72.))).text_center().max_h(px(34.)).overflow_hidden()
                     .text_size(px(13.)).line_height(px(16.))
                     .when(selected, |d| d.font_weight(FontWeight::SEMIBOLD)
                         .text_color(sel_text()))
                     .when(!selected, |d| d.text_color(on_surface()))
-                    .child(smart_label(&entry.name, 16)),
+                    .child(smart_label(&entry.name, (((tile_w - 8.) / 6.9) as usize).clamp(12, 19))),
             );
         self.entry_interactions(el, entry, cx)
     }
@@ -3232,10 +3326,10 @@ impl Neo {
                 .child(entry.name.clone()))
             .child(div().flex_none().w(px(150.)).text_size(px(12.))
                 .text_color(on_variant()).child(fmt_time(entry.modified)))
-            .child(div().flex_none().w(px(90.)).text_right().text_size(px(12.))
+            .child(div().flex_none().w(px(100.)).text_right().text_size(px(12.))
                 .text_color(on_variant())
                 .child(if entry.is_dir { "—".into() } else { fmt_size(entry.size) }))
-            .child(div().flex_none().w(px(110.)).text_size(px(12.))
+            .child(div().flex_none().w(px(118.)).pl_2().text_size(px(12.))
                 .text_color(on_variant()).child(fmt_perm(entry.mode, entry.is_dir)))
             .child(div().flex_none().w(px(130.)).truncate().text_size(px(12.))
                 .text_color(on_variant()).child(entry.kind));
@@ -3828,8 +3922,8 @@ impl Neo {
                         .child(div().w(px(21.)).flex_none())
                         .child(header("hdr-name", "Nama", SortMode::Name, None, false, cx))
                         .child(header("hdr-date", "Tanggal Diubah", SortMode::Date, Some(150.), false, cx))
-                        .child(header("hdr-size", "Ukuran", SortMode::Size, Some(90.), true, cx))
-                        .child(div().flex_none().w(px(110.)).text_size(px(11.))
+                        .child(header("hdr-size", "Ukuran", SortMode::Size, Some(100.), true, cx))
+                        .child(div().flex_none().w(px(118.)).pl_2().text_size(px(11.))
                             .font_weight(FontWeight::SEMIBOLD).text_color(on_variant())
                             .child("Izin"))
                         .child(header("hdr-kind", "Jenis", SortMode::Kind, Some(130.), false, cx))
@@ -3990,6 +4084,7 @@ impl Neo {
         (_, Some(entry)) => {
             let thumb = self.thumbs.get(&entry.path).cloned();
             let hero_path = entry.path.display().to_string();
+        let hero_name = entry.name.clone();
             let kind = if entry.is_dir && entry.path == home {
                 "Direktori Pengguna".to_string()
             } else if entry.is_dir {
@@ -4020,7 +4115,8 @@ impl Neo {
                     .child(div().flex_1().min_w_0().flex().flex_col().gap_0p5()
                         .child(div().truncate().text_size(px(13.))
                             .font_weight(FontWeight::SEMIBOLD).text_color(on_surface())
-                            .child(hero_path))
+                            .child(hero_name))
+                        .child(div().truncate().text_size(px(11.)).text_color(on_variant()).child(hero_path))
                         .child(div().truncate().text_size(px(12.))
                             .text_color(on_variant()).child(kind))))
                 .child(div().flex().gap_2()
@@ -4104,7 +4200,7 @@ impl Neo {
                     .child(div().flex().items_center().justify_between().gap_2().px_3().py_2()
                         .child(div().text_size(px(12.)).text_color(on_variant())
                             .child("Pemilik"))
-                        .child(mono_text(format!("{0}:{0}", user_name()), 12., on_surface())))
+                        .child(mono_text(owner_of(&entry.path), 12., on_surface())))
                     .children(if entry.is_symlink {
                         let target = std::fs::read_link(&entry.path)
                             .map(|t| t.display().to_string())
@@ -4163,6 +4259,49 @@ impl Neo {
         .into_any_element()
     }
 
+    fn render_picker_bar(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let (hint, label, enabled) = if self.picker_dir {
+            let target = self.selected_entry().filter(|e| e.is_dir)
+                .map(|e| e.path).unwrap_or_else(|| self.cwd.clone());
+            (format!("Folder terpilih: {}", target.display()), "Pilih Folder Ini", true)
+        } else if self.picker_save {
+            ("Pilih folder tujuan, isi nama berkas, lalu Simpan".to_string(), "Simpan", true)
+        } else {
+            let n = self.selected_paths().iter().filter(|p| !p.is_dir()).count();
+            (if n > 0 { format!("{n} berkas terpilih") }
+             else { "Klik berkas untuk memilih, klik ganda untuk langsung memilih".to_string() },
+             "Pilih", n > 0)
+        };
+        div().flex_none().h(px(52.)).flex().items_center().gap_3().px_4()
+            .bg(sidebar_bg()).border_t_1().border_color(outline())
+            .child(div().flex_1().min_w_0().truncate().text_size(px(13.))
+                .text_color(on_surface()).child(hint))
+            .when(self.picker_save, |d| d.child(
+                div().w(px(240.)).h(px(34.)).flex().items_center().px_3()
+                    .rounded(px(8.)).bg(surface()).border_1().border_color(outline())
+                    .child(div().flex_1().min_w_0()
+                        .child(Input::new(&self.save_name_input).appearance(false))),
+            ))
+            .child(
+                div().id("picker-cancel").flex_none().px_4().py_2().rounded(px(8.))
+                    .border_1().border_color(outline()).text_size(px(13.))
+                    .text_color(on_surface()).cursor_pointer()
+                    .hover(|s| s.bg(container_high()))
+                    .on_click(|_, _, _| std::process::exit(0))
+                    .child("Batal"),
+            )
+            .child(
+                div().id("picker-confirm").flex_none().px_5().py_2().rounded(px(8.))
+                    .bg(if enabled { primary() } else { container_high() })
+                    .text_size(px(13.)).font_weight(FontWeight::SEMIBOLD)
+                    .text_color(if enabled { rgb(0xffffff).into() } else { on_variant() })
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| this.picker_confirm(cx)))
+                    .child(label),
+            )
+            .into_any_element()
+    }
+
     fn render_footer(&self) -> AnyElement {
     let total = self.visible.len();
     let avail = self.disk.as_ref().map(|(_, _, _, a)| fmt_size(*a)).unwrap_or_else(|| "—".into());
@@ -4219,13 +4358,13 @@ impl Neo {
     }).collect();
     let tab_bar = div()
         .flex_none().flex().items_center().gap_1().px_3().py_1p5()
-        .bg(rgba(0xececeeff)).border_b_1().border_color(rgba(0xd2d2d7cc))
+        .bg(sidebar_bg()).border_b_1().border_color(outline())
         .children(tab_labels.into_iter().enumerate().map(|(ix, label)| {
             let active = ix == self.active_tab;
             div().id(SharedString::from(format!("tab-{ix}")))
                 .flex().items_center().gap_1p5().px_2p5().py_1().rounded(px(6.))
                 .cursor_pointer()
-                .when(active, |d| d.bg(surface()).shadow_sm())
+                .when(active, |d| d.bg(card()).shadow_sm())
                 .when(!active, |d| d.hover(|s| s.bg(container_high())))
                 .child(icon(IconName::Folder, 14., if active { folder_blue() } else { on_variant() }))
                 .child(div().max_w(px(140.)).truncate().text_size(px(12.))
@@ -4333,10 +4472,10 @@ impl Neo {
             more.push((MenuAction::AiAsk, "Tanya AI tentang Folder Ini".into(), IconName::Zap, "", false));
             more.push((MenuAction::Properties, "Properti Folder".into(), IconName::Info, "Alt+Enter", false));
         }
-        let row_h = 32.;
-        let menu_w = 244.;
-        let menu_h = (items.len() + 1) as f32 * row_h + 18.;
-        let sub_h = more.len() as f32 * row_h + 14.;
+        let row_h = 33.;
+        let menu_w = 244f32.min((win_w - 16.).max(180.));
+        let menu_h = ((items.len() + 1) as f32 * row_h + 18.).min((win_h - 16.).max(160.));
+        let sub_h = (more.len() as f32 * row_h + 14.).min((win_h - 16.).max(160.));
         let x = f32::from(pos.x).min(win_w - menu_w - 8.).max(4.);
         // flip above the click point when there is not enough room below
         let click_y = f32::from(pos.y);
@@ -4347,8 +4486,10 @@ impl Neo {
         };
         let sub_x = if x + menu_w + 4. + menu_w <= win_w - 4. {
             x + menu_w + 4.
+        } else if x - menu_w - 4. >= 4. {
+            x - menu_w - 4.
         } else {
-            (x - menu_w - 4.).max(4.)
+            x // narrow window: submenu overlays, still fully on-screen
         };
         // submenu bottom aligns with main menu bottom, clamped on-screen
         let sub_y = (y + menu_h - sub_h).clamp(4., (win_h - sub_h - 8.).max(4.));
@@ -4382,7 +4523,7 @@ impl Neo {
                 }))
                 .child(anim_fade_slide(
                     div().absolute().left(px(x)).top(px(y)).w(px(menu_w)).child(
-                    div().w_full()
+                    div().id("menu-scroll").w_full().max_h(px(menu_h)).overflow_y_scroll()
                         .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.stop_propagation()))
                         .on_mouse_down(MouseButton::Right, cx.listener(|_, _, _, cx| cx.stop_propagation()))
                         .flex().flex_col().p_1p5().gap_0p5()
@@ -4415,7 +4556,7 @@ impl Neo {
                 ))
                 .when(sub_open, |d| d.child(anim_fade_slide(
                     div().absolute().left(px(sub_x)).top(px(sub_y)).w(px(menu_w)).child(
-                    div().w_full()
+                    div().id("submenu-scroll").w_full().max_h(px(sub_h)).overflow_y_scroll()
                         .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.stop_propagation()))
                         .on_mouse_down(MouseButton::Right, cx.listener(|_, _, _, cx| cx.stop_propagation()))
                         .flex().flex_col().p_1p5().gap_0p5()
@@ -4443,7 +4584,7 @@ impl Neo {
                         .rounded(px(12.)).bg(surface()).shadow_lg()
                         .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD)
                             .text_color(on_surface()).child("Ganti Nama"))
-                        .child(Input::new(&self.rename_input).appearance(false))
+                        .child(div().rounded(px(8.)).bg(card()).border_1().border_color(outline()).px_2().py_1().child(Input::new(&self.rename_input).appearance(false)))
                         .child(
                             div().flex().justify_end().gap_2()
                                 .child(
@@ -4659,7 +4800,7 @@ impl Neo {
                                 .child(info_row("Ukuran", size_text))
                                 .child(info_row("Diubah", modified))
                                 .child(info_row("Dibuat", created))
-                                .child(info_row("Pemilik", format!("{0}:{0}", user_name())))
+                                .child(info_row("Pemilik", owner_of(&path)))
                                 .child(info_row("Izin POSIX", fmt_perm(mode, is_dir))),
                         )
                         .child(
@@ -4750,7 +4891,7 @@ impl Neo {
                 .cursor_pointer().hover(|st| st.bg(primary_container()))
                 .child(div().flex_1().text_size(px(13.)).text_color(on_surface()).child(label))
                 .child(div().w(px(40.)).h(px(22.)).rounded_full().flex().items_center().px_0p5()
-                    .bg(if on { primary() } else { container_high() })
+                    .bg(if on { primary() } else { outline() }).border_1().border_color(outline())
                     .when(on, |d| d.justify_end())
                     .child(div().w(px(18.)).h(px(18.)).rounded_full().bg(rgb(0xffffff))))
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -4891,7 +5032,7 @@ impl Neo {
                                     }))))
                             .child(section_label("Tentang"))
                             .child(div().p_3().rounded(px(12.)).bg(card()).border_1().border_color(outline()).text_size(px(12.)).text_color(on_variant())
-                                .child(format!("Neo Files 0.3.0 — Rust + GPUI. Tema aktif: {}. Pengaturan tersimpan di {}.",
+                                .child(format!("Neo Files 0.3.1 — Rust + GPUI. Tema aktif: {}. Pengaturan tersimpan di {}.",
                                     THEMES[self.theme_ix].name,
                                     settings_file().display()))),
                         ),
@@ -5082,18 +5223,34 @@ impl Neo {
                             .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.stop_propagation()))
                             .rounded(px(14.)).bg(surface()).shadow_lg()
                             .child(Input::new(&self.palette_input).appearance(false))
-                            .children(cmds.into_iter().take(12).map(|(cmd, label)| {
+                            .children({
+                                let start = if self.palette_ix >= 12 { self.palette_ix - 11 } else { 0 };
+                                cmds.into_iter().enumerate().skip(start).take(12)
+                                    .map(|(ix, (cmd, label))| {
+                                let active = ix == self.palette_ix;
                                 div().id(SharedString::from(format!("pal-{cmd}")))
                                     .flex().items_center().gap_2().px_2().py_1p5()
                                     .rounded(px(6.)).cursor_pointer()
+                                    .when(active, |d| d.bg(sel_bg()))
                                     .hover(|st| st.bg(primary_container()))
-                                    .child(icon(IconName::ChevronRight, 14., on_variant()))
-                                    .child(div().text_size(px(13.)).text_color(on_surface())
+                                    .child(icon(IconName::ChevronRight, 14.,
+                                        if active { primary() } else { on_variant() }))
+                                    .child(div().text_size(px(13.))
+                                        .when(active, |d| d.font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(sel_text()))
+                                        .when(!active, |d| d.text_color(on_surface()))
                                         .child(label))
+                                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                                        if *hovered && this.palette_ix != ix {
+                                            this.palette_ix = ix;
+                                            cx.notify();
+                                        }
+                                    }))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.run_palette_command(cmd, window, cx);
                                     }))
-                            })),
+                                    }).collect::<Vec<_>>()
+                            }),
                     ), "palette".into(), 180, 0., 10.))
                     .into_any_element(),
             );
@@ -5156,9 +5313,9 @@ impl Neo {
                                         .child(entry_icon(&entry, 96., rgb(0xffffff)))
                                         .into_any_element(),
                                 })
-                                .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD)
+                                .child(div().text_center().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD)
                                     .text_color(on_surface()).child(entry.name.clone()))
-                                .child(div().text_size(px(12.)).text_color(on_variant())
+                                .child(div().text_center().text_size(px(12.)).text_color(on_variant())
                                     .child(format!("{} · {} · {}",
                                         entry.kind,
                                         if entry.is_dir { "Folder".into() }
@@ -5190,12 +5347,14 @@ impl Neo {
                         this.analyzer_loading = false;
                         cx.notify();
                     }))
+                    .on_scroll(cx.listener(|_, _, _, cx| cx.stop_propagation()))
                     .child(anim_fade_slide(div().child(
-                        div().w(px(640.)).max_h(px(560.)).flex().flex_col()
+                        div().w(px(640.)).h(px((f32::from(window.bounds().size.height) - 64.).clamp(320., 560.)))
+                            .flex().flex_col().overflow_hidden()
                             .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.stop_propagation()))
                             .rounded(px(14.)).bg(surface()).shadow_lg()
                             .border_1().border_color(outline())
-                            .child(div().flex().items_center().gap_2().px_4().py_3()
+                            .child(div().flex_none().flex().items_center().gap_2().px_4().py_3()
                                 .child(icon(IconName::HardDrive, 18., primary()))
                                 .child(div().flex_1().min_w_0()
                                     .child(div().text_size(px(15.))
@@ -5213,7 +5372,8 @@ impl Neo {
                                         cx.notify();
                                     }))))
                             .child(div().id("analyzer-scroll").flex_1().min_h_0()
-                                .overflow_y_scroll().flex().flex_col().gap_1().p_3()
+                                .overflow_y_scroll().flex().flex_col().gap_1()
+                                .px_3().pt_2().pb_4()
                                 .when(self.analyzer_loading, |d| d.child(
                                     div().px_2().py_4().text_size(px(13.))
                                         .text_color(on_variant())
@@ -5397,7 +5557,7 @@ impl Render for Neo {
         let width = f32::from(window.bounds().size.width);
         // sidebar 240 + inspector 288 (if shown) + horizontal padding 48
         self.persist_settings();
-        let inspector_w = if self.show_inspector { 288. } else { 0. };
+        let inspector_w = if self.show_inspector && !self.picker { 288. } else { 0. };
         let sidebar_w = if self.show_sidebar { 240. } else { 0. };
         let avail_w = (width - sidebar_w - inspector_w - 48.).max(150.);
         let cols = ((avail_w / 100.).floor() as usize).clamp(1, 18);
@@ -5411,8 +5571,9 @@ impl Render for Neo {
         let sidebar = self.render_sidebar(cx);
         let toolbar = self.render_toolbar(cx);
         let body = self.render_body(tile_w, cx);
-        let inspector = self.render_inspector(cx);
+        let inspector = if self.picker { div().into_any_element() } else { self.render_inspector(cx) };
         let footer = self.render_footer();
+        let picker_bar = if self.picker { Some(self.render_picker_bar(cx)) } else { None };
         let tab_bar = self.render_tab_bar(cx);
         let overlays = self.render_overlays(window, cx);
 
@@ -5472,12 +5633,26 @@ impl Render for Neo {
                     return;
                 }
                 if this.palette_open {
+                    let q = this.palette_query.to_ascii_lowercase();
+                    let cmds: Vec<&str> = PALETTE_COMMANDS.iter()
+                        .filter(|(_, label)| q.is_empty()
+                            || label.to_ascii_lowercase().contains(&q))
+                        .map(|(cmd, _)| *cmd).collect();
                     match ks.key.as_str() {
                         "escape" => { this.palette_open = false; cx.notify(); }
+                        "down" if !cmds.is_empty() => {
+                            this.palette_ix = (this.palette_ix + 1) % cmds.len();
+                            cx.notify();
+                        }
+                        "up" if !cmds.is_empty() => {
+                            this.palette_ix = if this.palette_ix == 0 {
+                                cmds.len() - 1
+                            } else { this.palette_ix - 1 };
+                            cx.notify();
+                        }
                         "enter" => {
-                            let q = this.palette_query.to_ascii_lowercase();
-                            if let Some((cmd, _)) = PALETTE_COMMANDS.iter()
-                                .find(|(_, label)| label.to_ascii_lowercase().contains(&q)) {
+                            if let Some(cmd) = cmds.get(this.palette_ix.min(
+                                cmds.len().saturating_sub(1))) {
                                 let cmd = *cmd;
                                 this.run_palette_command(cmd, window, cx);
                             }
@@ -5501,9 +5676,33 @@ impl Render for Neo {
                     }
                     return;
                 }
+                if (this.analyzer.is_some() || this.analyzer_loading) && ks.key == "escape" {
+                    this.analyzer = None;
+                    this.analyzer_loading = false;
+                    cx.notify();
+                    return;
+                }
+                if this.sort_menu_open && ks.key == "escape" {
+                    this.sort_menu_open = false;
+                    cx.notify();
+                    return;
+                }
+                if this.settings_open && ks.key == "escape" {
+                    this.settings_open = false;
+                    cx.notify();
+                    return;
+                }
                 if this.menu.is_some() && ks.key == "escape" {
                     this.menu = None;
                     cx.notify();
+                    return;
+                }
+                if this.picker && ks.key == "escape" {
+                    std::process::exit(0);
+                }
+                if this.picker && ks.key == "enter"
+                    && !this.search.read(cx).focus_handle(cx).is_focused(window) {
+                    this.picker_confirm(cx);
                     return;
                 }
                 // don't steal keys from the search box
@@ -5534,8 +5733,11 @@ impl Render for Neo {
                     "i" if ctrl => this.toggle_inspector(cx),
                     "b" if ctrl => this.toggle_sidebar(cx),
                     "p" if ctrl && ks.modifiers.shift => {
+                        this.sort_menu_open = false;
+                        this.menu = None;
                         this.palette_open = true;
                         this.palette_query.clear();
+                        this.palette_ix = 0;
                         this.palette_input.update(cx, |state, cx| {
                             state.set_value("", window, cx);
                             state.focus(window, cx);
@@ -5645,7 +5847,7 @@ impl Render for Neo {
                                     )),
                             )
                             .child({
-                                let open = self.show_inspector;
+                                let open = self.show_inspector && !self.picker;
                                 div().flex_none().h_full().overflow_hidden()
                                     .child(div().w(px(288.)).h_full().flex().child(inspector))
                                     .with_animation(
@@ -5659,7 +5861,8 @@ impl Render for Neo {
                                     )
                             }),
                     )
-                    .child(footer),
+                    .children(picker_bar)
+                    .when(!self.picker, |d| d.child(footer)),
             )
             .children(overlays)
     }
@@ -5679,7 +5882,7 @@ fn main() {
     let picker = std::env::args().any(|a| a == "--picker");
     PICKER.store(picker, std::sync::atomic::Ordering::Relaxed);
     let start_path = std::env::args().skip(1)
-        .find(|a| a != "--picker")
+        .find(|a| !a.starts_with("--"))
         .map(PathBuf::from)
         .filter(|p| p.is_dir())
         .unwrap_or_else(home_dir);
