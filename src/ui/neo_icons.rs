@@ -267,40 +267,34 @@ fn badge_circle(glyph: &'static str, ring: Rgba, glyph_color: Rgba, height: f32,
 }
 
 pub fn neo_folder_icon(
-    kind: FolderKind,
+    _kind: FolderKind,
     is_hidden: bool,
     status: Option<StatusBadge>,
     height: f32,
     halo_bg: Rgba,
 ) -> Div {
+    // Preview v4 disetujui Bagus: folder hadap depan simple tanpa logo,
+    // gradasi biru glossy (dua lapis + highlight), light terang dark dalam.
     let width = height * 64. / 56.;
     let badge = if height >= 26. {
-        if let Some(status) = status {
-            Some(badge_circle(status.glyph_path(), status.ring(), status.glyph_color(), height, halo_bg))
-        } else if let Some(glyph) = kind.glyph_path() {
-            Some(badge_circle(glyph, p::azure(), p::cobalt(), height, halo_bg))
-        } else if is_hidden {
-            let s = StatusBadge::Hidden;
-            Some(badge_circle(s.glyph_path(), s.ring(), s.glyph_color(), height, halo_bg))
-        } else {
-            None
-        }
-    } else {
-        None
-    };
+        status.map(|status| badge_circle(status.glyph_path(), status.ring(), status.glyph_color(), height, halo_bg))
+    } else { None };
+    let dark = theme().dark;
+    let back = if is_hidden { p::hidden_fill() } else if dark { rgb(0x1c7ed6) } else { rgb(0x38b6ff) };
+    let front = if is_hidden { p::hidden_fill() } else if dark { rgb(0x1473d9) } else { rgb(0x1e90ff) };
     div()
         .relative().flex_none()
         .w(px(width)).h(px(height))
-        .when(!is_hidden && !theme().dark, |d| d.child(layer("folder/back-fill.svg", p::sky_tab())))
-        .when(!theme().dark, |d| d.child(layer(
-            "folder/front-fill.svg",
-            if is_hidden { p::hidden_fill() } else { rgb(theme().folder) },
-        )))
-        .child(layer(
-            if is_hidden { "folder/hidden-stroke.svg" } else { "folder/stroke.svg" },
-            if is_hidden { p::hidden_stroke() }
-            else if theme().dark { rgb(theme().folder) } else { rgb(theme().accent) },
-        ))
+        .child(layer("folder/back-fill.svg", back))
+        .child(layer("folder/front-fill.svg", front))
+        // highlight glossy tepi atas panel depan + kilau separuh atas
+        .child(div().absolute().left(px(width * 0.09)).right(px(width * 0.09))
+            .top(px(height * 0.315)).h(px((height * 0.035).max(1.)))
+            .rounded_full().bg(rgba(0xffffffb3)))
+        .child(div().absolute().left(px(width * 0.0625)).right(px(width * 0.0625))
+            .top(px(height * 0.304)).h(px(height * 0.30))
+            .rounded(px(height * 0.07)).bg(rgba(if dark { 0xffffff14 } else { 0xffffff2e })))
+        .when(is_hidden, |d| d.child(layer("folder/hidden-stroke.svg", p::hidden_stroke())))
         .children(badge)
 }
 
@@ -312,48 +306,42 @@ pub fn neo_file_icon(
     height: f32,
     halo_bg: Rgba,
 ) -> Div {
+    // Preview v4: dokumen rounded lipat sudut, garis teks; light PUTIH
+    // bersih, dark charcoal. Badge ekstensi kanan-bawah; panah hanya symlink.
     let width = height * 48. / 56.;
-    let glyph_size = (height * 0.38).max(12.);
+    let dark = theme().dark;
+    let line = if dark { rgb(0x5a5a5e) } else { rgb(0xd9d2c0) };
+    let lines = div().absolute().inset_0().flex().flex_col().items_center().justify_center()
+        .gap(px(height * 0.09)).pb(px(height * 0.10))
+        .child(div().w(px(width * 0.52)).h(px((height * 0.045).max(1.5))).rounded_full().bg(line))
+        .child(div().w(px(width * 0.52)).h(px((height * 0.045).max(1.5))).rounded_full().bg(line))
+        .child(div().w(px(width * 0.36)).h(px((height * 0.045).max(1.5))).rounded_full().bg(line));
     div()
         .relative().flex_none()
         .w(px(width)).h(px(height))
         .child(layer("file/fill.svg",
-            if theme().dark { rgb(theme().low) } else { p::white() }))
+            if is_hidden { p::hidden_fill() } else if dark { rgb(0x2c2c2e) } else { p::white() }))
         .child(layer("file/fold-fill.svg",
-            if theme().dark { rgb(theme().high) } else { p::fold_fill() }))
-        .when(!theme().dark || is_hidden, |d| d.child(layer(
-            "file/stroke.svg",
-            if is_hidden { p::hidden_stroke() } else { p::slate() },
-        )))
-        .when_some(category.glyph_path(), |d, glyph| {
-            d.child(
-                div().absolute().inset_0().flex().items_center().justify_center().pb(px(height * 0.12))
-                    .child(svg().path(glyph).size(px(glyph_size)).text_color(category.glyph_color())),
-            )
-        })
-        .when(height >= 28., |d| match ext_badge {
+            if dark { rgb(0x3a3a3c) } else { rgb(0xe8e2d4) }))
+        .child(layer("file/stroke.svg",
+            if is_hidden { p::hidden_stroke() } else if dark { rgb(0x48484a) } else { rgb(0xd8d2c4) }))
+        .child(lines)
+        .when(height >= 28. && status.is_none(), |d| match ext_badge {
             Some(ext) => d.child(
-                div().absolute().left_0().right_0().bottom(px(-4.))
-                    .flex().justify_center()
-                    .child(
-                        div().px(px(6.)).py(px(1.5)).rounded_full()
-                            .bg(category.accent())
-                            .text_size(px((height * 0.19).round().max(9.)))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(p::white())
-                            .child(ext.to_string()),
-                    ),
+                div().absolute().right(px(-10.)).bottom(px(-4.))
+                    .px(px(6.)).py(px(1.5)).rounded(px(6.))
+                    .bg(category.accent())
+                    .text_size(px((height * 0.19).round().max(9.)))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(p::white())
+                    .child(ext.to_string()),
             ),
             None => d,
         })
         .when(height >= 26., |d| match status {
-            Some(status) => d.child(
-                div().absolute().right(px(-6.)).bottom(px(-4.))
-                    .child(badge_circle(
-                        status.glyph_path(), status.ring(), status.glyph_color(),
-                        height * 0.8, halo_bg,
-                    )),
-            ),
+            Some(status) => d.child(badge_circle(
+                status.glyph_path(), status.ring(), status.glyph_color(), height, halo_bg,
+            )),
             None => d,
         })
 }

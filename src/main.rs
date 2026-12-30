@@ -514,7 +514,6 @@ fn generate_thumb(src: &Path, dst: &Path, video: bool) -> bool {
     }
 }
 
-fn text_preview(path: &Path) -> Option<String> { text_preview_n(path, 14) }
 
 fn text_preview_n(path: &Path, max_lines: usize) -> Option<String> {
     use std::io::Read;
@@ -4008,9 +4007,6 @@ impl Neo {
             } else {
                 format!("{} • {}", entry.kind, fmt_size(entry.size))
             };
-            let preview_text = if !entry.is_dir && entry.size < 2_000_000 {
-                text_preview(&entry.path)
-            } else { None };
             let ai_label = if entry.is_dir {
                 "Tanya AI tentang folder ini"
             } else { "Tanya AI tentang berkas ini" };
@@ -4031,11 +4027,6 @@ impl Neo {
                             .child(hero_path))
                         .child(div().truncate().text_size(px(12.))
                             .text_color(on_variant()).child(kind))))
-                .children(preview_text.map(|text| {
-                    div().p_2().rounded(px(8.)).bg(card())
-                        .border_1().border_color(outline())
-                        .text_size(px(11.)).text_color(on_variant()).child(text)
-                }))
                 .child(div().flex().gap_2()
                     .child(div().id("insp-terminal").flex_1()
                         .flex().flex_col().items_center().justify_center().gap_1()
