@@ -26,16 +26,53 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 // ------------------------------------------------------------------ tema
-fn surface() -> Hsla { rgb(0xffffff).into() }       // light-surface
-fn sidebar_bg() -> Hsla { rgb(0xececee).into() }    // surface-container
-fn container_low() -> Hsla { rgb(0xf5f5f7).into() }
-fn container_high() -> Hsla { rgb(0xe2e2e6).into() }
-fn on_surface() -> Hsla { rgb(0x1d1d1f).into() }
-fn on_variant() -> Hsla { rgb(0x515154).into() }
-fn outline() -> Hsla { rgb(0xd2d2d7).into() }
-fn primary() -> Hsla { rgb(0x0066cc).into() }
-fn primary_container() -> Hsla { rgba(0xe5f1ffb3).into() }
-fn folder_blue() -> Hsla { rgb(0x3b99fc).into() }
+// Palet tema: (nama, gelap, surface, sidebar, low, high, teks, teks2,
+// outline, aksen, aksen_container, seleksi_bg, seleksi_border, seleksi_teks)
+pub(crate) struct Palette {
+    pub name: &'static str, pub dark: bool,
+    pub surface: u32, pub sidebar: u32, pub low: u32, pub high: u32,
+    pub text: u32, pub text2: u32, pub outline: u32,
+    pub accent: u32, pub accent_soft: u32,
+    pub sel_bg: u32, pub sel_border: u32, pub sel_text: u32, pub folder: u32,
+}
+const THEMES: &[Palette] = &[
+    Palette { name: "macOS Sequoia Light", dark: false, surface: 0xffffff, sidebar: 0xececee, low: 0xf5f5f7, high: 0xe2e2e6, text: 0x1d1d1f, text2: 0x515154, outline: 0xd2d2d7, accent: 0x0066cc, accent_soft: 0xe5f1ff, sel_bg: 0xeff6ff, sel_border: 0x288eff, sel_text: 0x105ac2, folder: 0x3b99fc },
+    Palette { name: "macOS Graphite Dark", dark: true, surface: 0x1c1c1e, sidebar: 0x262629, low: 0x2c2c2e, high: 0x2c2c2e, text: 0xf5f5f7, text2: 0x98989d, outline: 0x38383a, accent: 0x0a84ff, accent_soft: 0x2e3a4d, sel_bg: 0x2e3a4d, sel_border: 0x0a84ff, sel_text: 0xbfe0ff, folder: 0x5ac8fa },
+    Palette { name: "Nordic Frost", dark: false, surface: 0xeceff4, sidebar: 0xe5e9f0, low: 0xe8ecf3, high: 0xd8dee9, text: 0x2e3440, text2: 0x4c566a, outline: 0xd8dee9, accent: 0x5e81ac, accent_soft: 0xdbe5f2, sel_bg: 0xe0eaf6, sel_border: 0x5e81ac, sel_text: 0x3b567a, folder: 0x81a1c1 },
+    Palette { name: "Catppuccin Latte", dark: false, surface: 0xeff1f5, sidebar: 0xe6e9ef, low: 0xe9ebf0, high: 0xdce0e8, text: 0x4c4f69, text2: 0x6c6f85, outline: 0xccd0da, accent: 0x1e66f5, accent_soft: 0xdbe7fe, sel_bg: 0xe1ebfe, sel_border: 0x1e66f5, sel_text: 0x1448b8, folder: 0x7287fd },
+    Palette { name: "Catppuccin Mocha", dark: true, surface: 0x1e1e2e, sidebar: 0x181825, low: 0x252538, high: 0x313244, text: 0xcdd6f4, text2: 0xa6adc8, outline: 0x45475a, accent: 0xcba6f7, accent_soft: 0x3a2f52, sel_bg: 0x3d3260, sel_border: 0xcba6f7, sel_text: 0xe8dcff, folder: 0x89b4fa },
+    Palette { name: "Tokyo Night", dark: true, surface: 0x1a1b26, sidebar: 0x16161e, low: 0x212234, high: 0x292e42, text: 0xc0caf5, text2: 0x8a93c0, outline: 0x292e42, accent: 0x7aa2f7, accent_soft: 0x26345c, sel_bg: 0x28365e, sel_border: 0x7aa2f7, sel_text: 0xd3e0ff, folder: 0x2ac3de },
+    Palette { name: "Gruvbox Warm Light", dark: false, surface: 0xfbf1c7, sidebar: 0xebdbb2, low: 0xf5e9c4, high: 0xe8d5a8, text: 0x3c3836, text2: 0x665c54, outline: 0xd5c4a1, accent: 0xaf3a03, accent_soft: 0xf3d9c2, sel_bg: 0xf7e3c8, sel_border: 0xaf3a03, sel_text: 0x7c2a02, folder: 0xd79921 },
+    Palette { name: "Dracula Midnight", dark: true, surface: 0x282a36, sidebar: 0x21222c, low: 0x2f3242, high: 0x3a3d52, text: 0xf8f8f2, text2: 0xb8bcd4, outline: 0x44475a, accent: 0xbd93f9, accent_soft: 0x3d3358, sel_bg: 0x413a5e, sel_border: 0xbd93f9, sel_text: 0xe4d7ff, folder: 0x8be9fd },
+    Palette { name: "Everforest Sage", dark: false, surface: 0xfdf6e3, sidebar: 0xefebd4, low: 0xf6f0da, high: 0xe5e0c4, text: 0x5c6a72, text2: 0x829181, outline: 0xd5d0b8, accent: 0x3a94c5, accent_soft: 0xd9ecf5, sel_bg: 0xe2f0e9, sel_border: 0x35a77c, sel_text: 0x1f6f50, folder: 0x35a77c },
+    Palette { name: "Solarized Mist", dark: false, surface: 0xfdf6e3, sidebar: 0xeee8d5, low: 0xf5eedb, high: 0xe6ddc4, text: 0x073642, text2: 0x586e75, outline: 0xd3cbb8, accent: 0x268bd2, accent_soft: 0xd8ecf7, sel_bg: 0xe0f0ec, sel_border: 0x2aa198, sel_text: 0x14665e, folder: 0x2aa198 },
+];
+static THEME_IX: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+pub(crate) fn theme() -> &'static Palette {
+    &THEMES[THEME_IX.load(std::sync::atomic::Ordering::Relaxed) % THEMES.len()]
+}
+fn set_theme(ix: usize) {
+    THEME_IX.store(ix % THEMES.len(), std::sync::atomic::Ordering::Relaxed);
+}
+fn sync_kit_theme(cx: &mut App) {
+    gpui_kit::component::Theme::change(
+        if theme().dark { gpui_kit::component::ThemeMode::Dark }
+        else { gpui_kit::component::ThemeMode::Light }, None, cx);
+}
+fn surface() -> Hsla { rgb(theme().surface).into() }
+fn sidebar_bg() -> Hsla { rgb(theme().sidebar).into() }
+fn container_low() -> Hsla { rgb(theme().low).into() }
+fn container_high() -> Hsla { rgb(theme().high).into() }
+fn on_surface() -> Hsla { rgb(theme().text).into() }
+fn on_variant() -> Hsla { rgb(theme().text2).into() }
+fn outline() -> Hsla { rgb(theme().outline).into() }
+fn primary() -> Hsla { rgb(theme().accent).into() }
+fn primary_container() -> Hsla { rgb(theme().accent_soft).into() }
+fn sel_bg() -> Hsla { rgb(theme().sel_bg).into() }
+fn sel_border() -> Hsla { rgb(theme().sel_border).into() }
+fn sel_text() -> Hsla { rgb(theme().sel_text).into() }
+fn folder_blue() -> Hsla { rgb(theme().folder).into() }
 
 // ------------------------------------------------------------- animasi
 // Paket halus: fade + geser kecil, ease-out kubik, durasi pendek.
@@ -1465,6 +1502,9 @@ struct Neo {
     sort_desc: bool,
     folders_first: bool,
     sort_menu_open: bool,
+    theme_menu_open: bool,
+    settings_open: bool,
+    theme_ix: usize,
     recent_mode: bool,
     recursive: bool,
     search_gen: u64,
@@ -1566,6 +1606,9 @@ impl Neo {
             sort_desc: set_bool("sort_desc", false),
             folders_first: set_bool("folders_first", true),
             sort_menu_open: false,
+            theme_menu_open: false,
+            settings_open: false,
+            theme_ix: { let ix = saved.get("theme").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0) % THEMES.len(); set_theme(ix); sync_kit_theme(cx); ix },
             recent_mode: false,
             recursive: false,
             search_gen: 0,
@@ -2496,14 +2539,14 @@ impl Neo {
 
     fn persist_settings(&mut self) {
         let text = format!(
-            "view={}\nhidden={}\ninspector={}\nsidebar={}\nsort={}\nsort_desc={}\nfolders_first={}\n",
+            "view={}\nhidden={}\ninspector={}\nsidebar={}\nsort={}\nsort_desc={}\nfolders_first={}\ntheme={}\n",
             if self.view == ViewMode::List { "list" } else { "grid" },
             self.show_hidden as u8, self.show_inspector as u8,
             self.show_sidebar as u8,
             match self.sort { SortMode::Name => "name", SortMode::Date => "date",
                 SortMode::Created => "created", SortMode::Extension => "extension",
                 SortMode::Size => "size", SortMode::Kind => "kind" },
-            self.sort_desc as u8, self.folders_first as u8,
+            self.sort_desc as u8, self.folders_first as u8, self.theme_ix,
         );
         if text != self.settings_saved {
             self.settings_saved = text.clone();
@@ -2827,14 +2870,14 @@ impl Neo {
 
     fn entry_tile(&self, entry: &Entry, tile_w: f32, cx: &mut Context<Self>) -> Stateful<Div> {
         let selected = self.selected.contains(&entry.path);
-        let halo = if selected { rgb(0xeff6ff) } else { rgb(0xffffff) };
+        let halo = if selected { rgb(theme().sel_bg) } else { rgb(theme().surface) };
         let thumb = self.thumbs.get(&entry.path).cloned();
         let el = div().id(SharedString::from(format!("tile-{}", entry.path.display())))
             .flex_none().w(px(tile_w)).h(px(112.))
             .flex().flex_col().items_center().justify_start().gap_1p5().px_1().py_2()
             .rounded(px(12.)).cursor_pointer()
             .border_1().border_color(rgba(0x00000000))
-            .when(selected, |d| d.bg(rgb(0xeff6ff)).border_color(rgb(0x288eff)))
+            .when(selected, |d| d.bg(sel_bg()).border_color(sel_border()))
             .when(!selected, |d| d.hover(|s| s.bg(container_low())))
             .when(self.is_cut(&entry.path), |d| d.opacity(0.45))
             .child(match thumb {
@@ -2845,10 +2888,10 @@ impl Neo {
                 None => entry_icon(entry, 48., halo),
             })
             .child(
-                div().w_full().text_center().max_h(px(34.)).overflow_hidden()
+                div().w_full().max_w(px(112.)).text_center().max_h(px(34.)).overflow_hidden()
                     .text_size(px(12.)).line_height(px(15.))
                     .when(selected, |d| d.font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(0x105ac2)))
+                        .text_color(sel_text()))
                     .when(!selected, |d| d.text_color(on_surface()))
                     .child(smart_label(&entry.name, 16)),
             );
@@ -2857,12 +2900,12 @@ impl Neo {
 
     fn entry_row(&self, entry: &Entry, cx: &mut Context<Self>) -> Stateful<Div> {
         let selected = self.selected.contains(&entry.path);
-        let halo = if selected { rgb(0xeff6ff) } else { rgb(0xffffff) };
+        let halo = if selected { rgb(theme().sel_bg) } else { rgb(theme().surface) };
         let thumb = self.thumbs.get(&entry.path).cloned();
         let el = div().id(SharedString::from(format!("row-{}", entry.path.display())))
             .w_full().h(px(37.)).flex().items_center().gap_2().px_3()
             .cursor_pointer()
-            .when(selected, |d| d.bg(rgb(0xeff6ff)))
+            .when(selected, |d| d.bg(sel_bg()))
             .when(!selected, |d| d.hover(|s| s.bg(container_low())))
             .when(self.is_cut(&entry.path), |d| d.opacity(0.45))
             .child(match thumb {
@@ -2874,7 +2917,7 @@ impl Neo {
             })
             .child(div().flex_1().min_w_0().truncate().text_size(px(13.))
                 .when(selected, |d| d.font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(0x105ac2)))
+                    .text_color(sel_text()))
                 .when(!selected, |d| d.text_color(on_surface()))
                 .child(entry.name.clone()))
             .child(div().flex_none().w(px(150.)).text_size(px(12.))
@@ -2916,7 +2959,7 @@ impl Neo {
     let sidebar = div()
         .flex_none().w(px(240.)).h_full()
         .flex().flex_col().gap_4().px_3().pt_4().pb_3()
-        .bg(sidebar_bg()).border_r_1().border_color(rgba(0xd2d2d7cc))
+        .bg(sidebar_bg())
         .child(
             div().id("sidebar-scroll").flex_1().min_h_0().overflow_y_scroll()
                 .flex().flex_col().gap_3()
@@ -3052,7 +3095,7 @@ impl Neo {
                                 .hover(|s| s.bg(rgba(0xe2e2e699)))
                                 .child(div().size(px(10.)).rounded_full().bg(tag.dot_color()))
                                 .child(div().text_size(px(13.))
-                                    .text_color(if active { on_surface() } else { on_variant() })
+                                    .text_color(if active { sel_text() } else { on_surface() })
                                     .when(active, |d| d.font_weight(FontWeight::SEMIBOLD))
                                     .child(label))
                                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -3083,7 +3126,7 @@ impl Neo {
     }
     let divider = || div().w(px(1.)).h(px(16.)).bg(outline()).flex_none();
     let tool_btn = |id: &'static str, ic: IconName, active: bool| {
-        div().id(id).size(px(28.)).rounded(px(6.))
+        div().id(id).size(px(30.)).rounded(px(6.))
             .flex().items_center().justify_center().cursor_pointer()
             .when(active, |d| d.bg(primary_container()))
             .hover(|s| s.bg(container_low()))
@@ -3102,7 +3145,7 @@ impl Neo {
     };
 
     let breadcrumb: AnyElement = if self.editing_path {
-        div().flex_1().min_w_0().child(Input::new(&self.path_input)).into_any_element()
+        div().flex_1().min_w_0().child(Input::new(&self.path_input).appearance(false)).into_any_element()
     } else if self.recent_mode {
         div().flex_1().min_w_0().flex().items_center().gap_2().px_2()
             .child(icon(IconName::Clock, 15., on_variant()))
@@ -3153,8 +3196,13 @@ impl Neo {
     };
 
     let toolbar = div()
-        .flex_none().flex().items_center().gap_2().px_3().py_2()
-        .bg(surface()).border_b_1().border_color(rgba(0xd2d2d7cc))
+        .flex_none().h(px(48.)).flex().items_center().gap_2().px_4()
+        .bg(sidebar_bg())
+        .child(tool_btn("settings-btn", IconName::Settings, self.settings_open)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.settings_open = !this.settings_open;
+                cx.notify();
+            })))
         .child(
             div().id("toggle-sidebar").size(px(28.)).rounded(px(6.))
                 .flex().items_center().justify_center().cursor_pointer()
@@ -3221,34 +3269,12 @@ impl Neo {
                     cx.notify();
                 })),
         )
-        .child(divider())
-        .child(tool_btn("new-folder", IconName::FolderPlus, false)
-            .on_click(cx.listener(|this, _, _, cx| this.new_folder(cx))))
-        .child(tool_btn("toggle-hidden",
-                if self.show_hidden { IconName::Eye } else { IconName::EyeOff },
-                self.show_hidden)
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.show_hidden = !this.show_hidden;
-                this.refresh_visible();
-                cx.notify();
-            })))
-        .child(tool_btn("toggle-inspector", IconName::PanelRight, self.show_inspector)
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.show_inspector = !this.show_inspector;
-                cx.notify();
-            })))
-        .child(tool_btn("new-tab", IconName::SquarePlus, false)
-            .on_click(cx.listener(|this, _, _, cx| {
-                let path = this.cwd.clone();
-                this.new_tab(path, cx);
-            })))
-        .child(divider())
         .child(
-            div().w(px(230.)).flex_none().flex().items_center().gap_1()
-                .px_2().py_0p5().rounded(px(8.)).bg(surface())
+            div().w(px(230.)).h(px(30.)).flex_none().flex().items_center().gap_1()
+                .px_2().rounded(px(6.)).bg(container_low())
                 .border_1().border_color(outline())
                 .child(icon(IconName::Search, 15., on_variant()))
-                .child(div().flex_1().min_w_0().child(Input::new(&self.search)))
+                .child(div().flex_1().min_w_0().child(Input::new(&self.search).appearance(false)))
                 .child(
                     div().id("recursive-toggle").size(px(24.)).rounded(px(5.))
                         .flex().items_center().justify_center().cursor_pointer()
@@ -3393,7 +3419,7 @@ impl Neo {
     let shown = sel.clone().or_else(|| entry_of(self.cwd.clone()));
     let inspector = div()
         .flex_none().w(px(240.)).h_full()
-        .bg(container_low()).border_l_1().border_color(rgba(0xd2d2d7cc))
+        .bg(container_low())
         .child(
             div().id("inspector-scroll").size_full().overflow_y_scroll()
                 .flex().flex_col().gap_3().p_4()
@@ -3553,9 +3579,9 @@ impl Neo {
     let avail = self.disk.as_ref().map(|(_, _, _, a)| fmt_size(*a)).unwrap_or_else(|| "—".into());
     // ----------------------------------------------------------- footer
     let footer = div()
-        .flex_none().h(px(26.)).flex().items_center().justify_between().gap_2().px_3()
-        .bg(container_low()).border_t_1().border_color(rgba(0xd2d2d7cc))
-        .child(div().flex_none().text_size(px(11.)).text_color(on_variant()).child(
+        .flex_none().h(px(28.)).flex().items_center().justify_between().gap_2().px_4()
+        .bg(container_low())
+        .child(div().flex_none().text_size(px(12.)).text_color(on_variant()).child(
             if let Some(msg) = &self.status_msg {
                 msg.clone()
             } else if let Some(busy) = &self.busy {
@@ -3570,12 +3596,12 @@ impl Neo {
                     format!("{} dipilih dari {total} item", self.selected.len())
                 }
             } else {
-                format!("{total} item")
+                format!("{total} item  •  {}", self.cwd.display())
             },
         ))
         .child(
             div().flex_none().flex().items_center().gap_2()
-                .child(div().w(px(64.)).h(px(3.)).rounded_full().bg(container_high())
+                .child(div().w(px(72.)).h(px(4.)).rounded_full().bg(outline())
                     .overflow_hidden()
                     .child(div().h_full().rounded_full().bg(primary()).w(relative(
                         self.disk.as_ref()
@@ -3764,6 +3790,8 @@ impl Neo {
                 .child(anim_fade_slide(
                     div().absolute().left(px(x)).top(px(y)).w(px(menu_w)).child(
                     div().w_full()
+                        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.stop_propagation()))
+                        .on_mouse_down(MouseButton::Right, cx.listener(|_, _, _, cx| cx.stop_propagation()))
                         .flex().flex_col().p_1p5().gap_0p5()
                         .rounded(px(10.)).bg(surface())
                         .border_1().border_color(outline()).shadow_lg()
@@ -3795,6 +3823,8 @@ impl Neo {
                 .when(sub_open, |d| d.child(anim_fade_slide(
                     div().absolute().left(px(sub_x)).top(px(sub_y)).w(px(menu_w)).child(
                     div().w_full()
+                        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.stop_propagation()))
+                        .on_mouse_down(MouseButton::Right, cx.listener(|_, _, _, cx| cx.stop_propagation()))
                         .flex().flex_col().p_1p5().gap_0p5()
                         .rounded(px(10.)).bg(surface())
                         .border_1().border_color(outline()).shadow_lg()
@@ -3819,7 +3849,7 @@ impl Neo {
                         .rounded(px(12.)).bg(surface()).shadow_lg()
                         .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD)
                             .text_color(on_surface()).child("Ganti Nama"))
-                        .child(Input::new(&self.rename_input))
+                        .child(Input::new(&self.rename_input).appearance(false))
                         .child(
                             div().flex().justify_end().gap_2()
                                 .child(
@@ -4118,6 +4148,181 @@ impl Neo {
 
     fn overlay_sort_job(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
     let mut overlays: Vec<AnyElement> = Vec::new();
+    if self.settings_open {
+        let toggle = |id: &'static str, label: &'static str, on: bool,
+                      cx: &mut Context<Self>, f: fn(&mut Self)| {
+            div().id(id).flex().items_center().gap_2().px_2().py_2().rounded(px(8.))
+                .cursor_pointer().hover(|st| st.bg(primary_container()))
+                .child(div().flex_1().text_size(px(13.)).text_color(on_surface()).child(label))
+                .child(div().w(px(40.)).h(px(22.)).rounded_full().flex().items_center().px_0p5()
+                    .bg(if on { primary() } else { container_high() })
+                    .when(on, |d| d.justify_end())
+                    .child(div().w(px(18.)).h(px(18.)).rounded_full().bg(rgb(0xffffff))))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    f(this);
+                    this.refresh_visible();
+                    this.persist_settings();
+                    cx.notify();
+                }))
+        };
+        overlays.push(
+            div().absolute().inset_0().flex().items_center().justify_center()
+                .bg(rgba(0x00000040))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    this.settings_open = false;
+                    cx.notify();
+                }))
+                .child(anim_fade_slide(div().child(
+                    div().w(px(620.)).max_h(px(560.)).flex().flex_col()
+                        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.stop_propagation()))
+                        .rounded(px(14.)).bg(surface()).shadow_lg()
+                        .border_1().border_color(outline())
+                        .child(div().flex().items_center().gap_2().px_4().py_3()
+                            .border_b_1().border_color(outline())
+                            .child(icon(IconName::Settings, 18., primary()))
+                            .child(div().flex_1().text_size(px(16.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(on_surface()).child("Pengaturan"))
+                            .child(div().id("settings-close").cursor_pointer()
+                                .child(icon(IconName::X, 18., on_variant()))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.settings_open = false;
+                                    cx.notify();
+                                }))))
+                        .child(div().id("settings-scroll").flex_1().min_h_0().overflow_y_scroll()
+                            .flex().flex_col().gap_1().p_4()
+                            .child(section_label("Tampilan"))
+                            .child(div().flex().flex_wrap().gap_2().py_1()
+                                .children(THEMES.iter().enumerate().map(|(ix, t)| {
+                                    let active = self.theme_ix == ix;
+                                    div().id(SharedString::from(format!("set-theme-{ix}")))
+                                        .w(px(132.)).flex().flex_col().gap_1p5().p_2()
+                                        .rounded(px(10.)).cursor_pointer()
+                                        .border_2().border_color(if active { primary() } else { outline() })
+                                        .bg(rgb(t.surface))
+                                        .hover(|st| st.border_color(primary()))
+                                        .child(div().flex().gap_1()
+                                            .child(div().w(px(22.)).h(px(16.)).rounded(px(4.)).bg(rgb(t.sidebar)))
+                                            .child(div().flex_1().h(px(16.)).rounded(px(4.)).bg(rgb(t.accent_soft)))
+                                            .child(div().w(px(16.)).h(px(16.)).rounded(px(4.)).bg(rgb(t.folder))))
+                                        .child(div().text_size(px(11.))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(rgb(t.text)).child(t.name))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.theme_ix = ix;
+                                            set_theme(ix); sync_kit_theme(cx);
+                                            this.persist_settings();
+                                            cx.notify();
+                                        }))
+                                })))
+                            .child(toggle("set-sidebar", "Tampilkan bilah sisi", self.show_sidebar, cx,
+                                |this| { this.show_sidebar = !this.show_sidebar; this.sidebar_anim += 1; }))
+                            .child(toggle("set-inspector", "Tampilkan panel info", self.show_inspector, cx,
+                                |this| this.show_inspector = !this.show_inspector))
+                            .child(toggle("set-hidden", "Tampilkan berkas tersembunyi", self.show_hidden, cx,
+                                |this| this.show_hidden = !this.show_hidden))
+                            .child(toggle("set-list", "Tampilan daftar (bukan ikon)", self.view == ViewMode::List, cx,
+                                |this| this.view = if this.view == ViewMode::List { ViewMode::Grid } else { ViewMode::List }))
+                            .child(div().h(px(1.)).bg(outline()).my_2())
+                            .child(section_label("Sortir"))
+                            .child(div().flex().flex_wrap().gap_1p5().py_1()
+                                .children([SortMode::Name, SortMode::Date, SortMode::Created,
+                                           SortMode::Size, SortMode::Kind, SortMode::Extension]
+                                    .into_iter().map(|mode| {
+                                        let active = self.sort == mode;
+                                        div().id(SharedString::from(format!("set-sort-{}", mode.label())))
+                                            .px_3().py_1p5().rounded_full().cursor_pointer()
+                                            .border_1().border_color(if active { primary() } else { outline() })
+                                            .when(active, |d| d.bg(primary_container()))
+                                            .text_size(px(12.))
+                                            .text_color(if active { sel_text() } else { on_surface() })
+                                            .child(mode.label())
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.sort = mode;
+                                                this.sort_desc = matches!(mode,
+                                                    SortMode::Date | SortMode::Created | SortMode::Size);
+                                                this.refresh_visible();
+                                                this.persist_settings();
+                                                cx.notify();
+                                            }))
+                                    })))
+                            .child(toggle("set-desc", "Urutan menurun", self.sort_desc, cx,
+                                |this| this.sort_desc = !this.sort_desc))
+                            .child(toggle("set-folders", "Folder di atas", self.folders_first, cx,
+                                |this| this.folders_first = !this.folders_first))
+                            .child(div().h(px(1.)).bg(outline()).my_2())
+                            .child(section_label("Aksi Cepat"))
+                            .child(div().flex().gap_2().px_2().py_1()
+                                .child(div().id("set-new-folder").px_3().py_1p5().rounded(px(6.))
+                                    .bg(container_low()).cursor_pointer()
+                                    .hover(|s| s.bg(primary_container()))
+                                    .text_size(px(12.)).child("Folder Baru (Ctrl+Shift+N)")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.settings_open = false;
+                                        this.new_folder(cx);
+                                    })))
+                                .child(div().id("set-new-tab").px_3().py_1p5().rounded(px(6.))
+                                    .bg(container_low()).cursor_pointer()
+                                    .hover(|s| s.bg(primary_container()))
+                                    .text_size(px(12.)).child("Tab Baru (Ctrl+T)")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.settings_open = false;
+                                        let path = this.cwd.clone();
+                                        this.new_tab(path, cx);
+                                    }))))
+                            .child(div().h(px(1.)).bg(outline()).my_2())
+                            .child(section_label("Tentang"))
+                            .child(div().px_2().py_1().text_size(px(12.)).text_color(on_variant())
+                                .child(format!("Neo Files 0.1.0 — Rust + GPUI. Tema aktif: {}. Pengaturan tersimpan di {}.",
+                                    THEMES[self.theme_ix].name,
+                                    settings_file().display()))),
+                        ),
+                ), "settings".into(), 180, 0., 10.))
+                .into_any_element(),
+        );
+    }
+    if self.theme_menu_open {
+        overlays.push(
+            div().absolute().inset_0()
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    this.theme_menu_open = false;
+                    cx.notify();
+                }))
+                .child(anim_fade_slide(div().absolute().right(px(16.)).top(px(96.)).w(px(300.)).child(
+                    div().w_full().flex().flex_col().p_2().gap_1()
+                        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.stop_propagation()))
+                        .rounded(px(12.)).bg(surface())
+                        .border_1().border_color(outline()).shadow_lg()
+                        .child(section_label("Tema"))
+                        .children(THEMES.iter().enumerate().map(|(ix, t)| {
+                            let active = self.theme_ix == ix;
+                            div().id(SharedString::from(format!("theme-{ix}")))
+                                .flex().items_center().gap_2().px_2().py_1p5().rounded(px(8.))
+                                .cursor_pointer().hover(|st| st.bg(primary_container()))
+                                .when(active, |d| d.bg(primary_container()))
+                                .child(div().flex_none().flex().gap_0p5()
+                                    .child(div().w(px(14.)).h(px(14.)).rounded(px(4.))
+                                        .bg(rgb(t.sidebar)).border_1().border_color(outline()))
+                                    .child(div().w(px(14.)).h(px(14.)).rounded(px(4.))
+                                        .bg(rgb(t.accent)))
+                                    .child(div().w(px(14.)).h(px(14.)).rounded(px(4.))
+                                        .bg(rgb(t.surface)).border_1().border_color(outline())))
+                                .child(div().flex_1().text_size(px(13.))
+                                    .text_color(on_surface()).child(t.name))
+                                .child(icon(if t.dark { IconName::Moon } else { IconName::Palette },
+                                    13., on_variant()))
+                                .when(active, |d| d.child(icon(IconName::Check, 14., primary())))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.theme_ix = ix;
+                                    set_theme(ix); sync_kit_theme(cx);
+                                    this.theme_menu_open = false;
+                                    this.persist_settings();
+                                    cx.notify();
+                                }))
+                        })),
+                ), "theme-menu".into(), 160, 0., -6.)).into_any_element(),
+        );
+    }
     if self.sort_menu_open {
         overlays.push(
             div().absolute().inset_0()
@@ -4127,6 +4332,8 @@ impl Neo {
                 }))
                 .child(anim_fade_slide(div().absolute().right(px(260.)).top(px(96.)).w(px(230.)).child(
                     div().w_full()
+                        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.stop_propagation()))
+                        .on_mouse_down(MouseButton::Right, cx.listener(|_, _, _, cx| cx.stop_propagation()))
                         .flex().flex_col().p_1p5().gap_0p5()
                         .rounded(px(10.)).bg(surface())
                         .border_1().border_color(outline()).shadow_lg()
@@ -4153,6 +4360,7 @@ impl Neo {
                                         }
                                         this.sort_menu_open = false;
                                         this.refresh_visible();
+                                        this.persist_settings();
                                         cx.notify();
                                     }))
                             }))
@@ -4253,8 +4461,9 @@ impl Neo {
                     }))
                     .child(anim_fade_slide(div().mt(px(90.)).child(
                         div().w(px(520.)).flex().flex_col().gap_2().p_3()
+                            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.stop_propagation()))
                             .rounded(px(14.)).bg(surface()).shadow_lg()
-                            .child(Input::new(&self.palette_input))
+                            .child(Input::new(&self.palette_input).appearance(false))
                             .children(cmds.into_iter().take(12).map(|(cmd, label)| {
                                 div().id(SharedString::from(format!("pal-{cmd}")))
                                     .flex().items_center().gap_2().px_2().py_1p5()
@@ -4284,7 +4493,7 @@ impl Neo {
                                 .child(format!("Ganti Nama Massal ({count} berkas)")))
                             .child(div().text_size(px(12.)).text_color(on_variant())
                                 .child("Hasil: Awalan-01, Awalan-02, … ekstensi dipertahankan."))
-                            .child(Input::new(&self.bulk_input))
+                            .child(Input::new(&self.bulk_input).appearance(false))
                             .child(div().flex().justify_end().gap_2()
                                 .child(div().id("bulk-cancel").px_3().py_1p5().rounded(px(6.))
                                     .bg(sidebar_bg()).cursor_pointer()
@@ -4364,11 +4573,11 @@ fn sidebar_item(
     icon_color: Hsla,
 ) -> Stateful<Div> {
     div().id(SharedString::from(id))
-        .flex().items_center().gap_2().px_2().py_1p5().rounded(px(6.))
+        .h(px(28.)).flex().items_center().gap_2().px_2p5().rounded(px(6.))
         .cursor_pointer()
-        .when(active, |d| d.bg(container_high()))
-        .hover(|s| s.bg(rgba(0xe2e2e699)))
-        .child(icon(name, 18., icon_color))
+        .when(active, |d| d.bg(primary_container()))
+        .when(!active, |d| d.hover(|s| s.bg(container_low())))
+        .child(icon(name, 16., if active { primary() } else { icon_color }))
         .child(
             div().text_size(px(13.))
                 .text_color(if active { on_surface() } else { on_variant() })

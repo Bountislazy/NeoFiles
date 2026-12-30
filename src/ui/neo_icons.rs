@@ -22,6 +22,7 @@ pub mod palette {
     pub fn coral() -> Rgba { rgb(0xef4444) }
 }
 use palette as p;
+use crate::theme;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FolderKind {
@@ -107,6 +108,7 @@ impl StatusBadge {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FileCategory {
     Generic, Text, Pdf, Code, Archive, Image, Audio, Video, Model3D,
+    Document, Spreadsheet, Presentation,
 }
 
 impl FileCategory {
@@ -115,6 +117,9 @@ impl FileCategory {
             "txt" | "md" | "markdown" | "log" | "csv" | "toml" | "yaml" | "yml"
             | "ini" | "cfg" | "conf" => FileCategory::Text,
             "pdf" => FileCategory::Pdf,
+            "doc" | "docx" | "odt" | "rtf" => FileCategory::Document,
+            "xls" | "xlsx" | "ods" => FileCategory::Spreadsheet,
+            "ppt" | "pptx" | "odp" => FileCategory::Presentation,
             "rs" | "ts" | "tsx" | "js" | "jsx" | "py" | "go" | "c" | "cpp" | "h"
             | "hpp" | "json" | "html" | "css" | "sh" | "sql" | "lua" | "zig"
             | "javascript" | "typescript" | "python" => FileCategory::Code,
@@ -138,6 +143,9 @@ impl FileCategory {
             FileCategory::Audio => rgb(0x8b5cf6),
             FileCategory::Video => rgb(0xec4899),
             FileCategory::Model3D => rgb(0x10b981),
+            FileCategory::Document => rgb(0x2b579a),
+            FileCategory::Spreadsheet => rgb(0x217346),
+            FileCategory::Presentation => rgb(0xd24726),
         }
     }
 
@@ -161,6 +169,8 @@ impl FileCategory {
             FileCategory::Audio => "glyphs/waveform.svg",
             FileCategory::Video => "glyphs/video.svg",
             FileCategory::Model3D => "glyphs/cube-3d.svg",
+            FileCategory::Document | FileCategory::Spreadsheet
+            | FileCategory::Presentation => "glyphs/document.svg",
         })
     }
 }
@@ -274,14 +284,15 @@ pub fn neo_folder_icon(
     div()
         .relative().flex_none()
         .w(px(width)).h(px(height))
-        .when(!is_hidden, |d| d.child(layer("folder/back-fill.svg", p::sky_tab())))
-        .child(layer(
+        .when(!is_hidden && !theme().dark, |d| d.child(layer("folder/back-fill.svg", p::sky_tab())))
+        .when(!theme().dark, |d| d.child(layer(
             "folder/front-fill.svg",
             if is_hidden { p::hidden_fill() } else { p::folder_fill() },
-        ))
+        )))
         .child(layer(
             if is_hidden { "folder/hidden-stroke.svg" } else { "folder/stroke.svg" },
-            if is_hidden { p::hidden_stroke() } else { p::azure() },
+            if is_hidden { p::hidden_stroke() }
+            else if theme().dark { rgb(theme().folder) } else { p::azure() },
         ))
         .children(badge)
 }
@@ -299,12 +310,14 @@ pub fn neo_file_icon(
     div()
         .relative().flex_none()
         .w(px(width)).h(px(height))
-        .child(layer("file/fill.svg", p::white()))
-        .child(layer("file/fold-fill.svg", p::fold_fill()))
-        .child(layer(
+        .child(layer("file/fill.svg",
+            if theme().dark { rgb(theme().low) } else { p::white() }))
+        .child(layer("file/fold-fill.svg",
+            if theme().dark { rgb(theme().high) } else { p::fold_fill() }))
+        .when(!theme().dark || is_hidden, |d| d.child(layer(
             "file/stroke.svg",
             if is_hidden { p::hidden_stroke() } else { p::slate() },
-        ))
+        )))
         .when_some(category.glyph_path(), |d, glyph| {
             d.child(
                 div().absolute().inset_0().flex().items_center().justify_center().pb(px(height * 0.12))

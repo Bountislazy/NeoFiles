@@ -12,7 +12,7 @@ gpui_kit::assets::icon_assets!(LucideAssets, [
     Eye, EyeOff, File, FileCode, FileText, Film, Folder, FolderOpen,
     FolderPlus, FolderSearch, Globe, HardDrive, Hash, House, Image, Info, LayoutGrid,
     CopyPlus, Link, Link2, List, Loader, Minus, Monitor, Music, PackageOpen, PanelLeft, PanelRight,
-    Pencil, PencilRuler, Plus, RefreshCw, Scissors, Search, Square, SquareCheck,
+    Moon, Palette, Pencil, PencilRuler, Plus, RefreshCw, Scissors, Search, Settings, Square, SquareCheck,
     SquarePlus, Tag, Terminal, Trash, TriangleAlert, Type, Undo2, Usb, X, Zap
 ]);
 
