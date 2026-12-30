@@ -1682,6 +1682,7 @@ struct Neo {
     copied_feedback: bool,
     show_sidebar: bool,
     sidebar_anim: u64,
+    inspector_anim: u64,
     browsers: Vec<DesktopApp>,
     palette_open: bool,
     palette_input: Entity<InputState>,
@@ -1782,7 +1783,7 @@ impl Neo {
             folders_first: set_bool("folders_first", true),
             sort_menu_open: false,
             theme_menu_open: false,
-            settings_open: false,
+            settings_open: std::env::var("NEO_SETTINGS").is_ok(),
             theme_ix: { let ix = saved.get("theme").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0) % THEMES.len(); set_theme(ix); sync_kit_theme(cx); ix },
             recent_mode: false,
             recursive: false,
@@ -1798,6 +1799,7 @@ impl Neo {
             copied_feedback: false,
             show_sidebar: set_bool("sidebar", true),
             sidebar_anim: 0,
+            inspector_anim: 0,
             browsers: detect_browsers(),
             palette_open: false,
             palette_input,
@@ -2747,6 +2749,12 @@ impl Neo {
         cx.notify();
     }
 
+    fn toggle_inspector(&mut self, cx: &mut Context<Self>) {
+        self.show_inspector = !self.show_inspector;
+        self.inspector_anim += 1;
+        cx.notify();
+    }
+
     fn persist_settings(&mut self) {
         let text = format!(
             "view={}\nhidden={}\ninspector={}\nsidebar={}\nsort={}\nsort_desc={}\nfolders_first={}\ntheme={}\n",
@@ -2913,7 +2921,7 @@ impl Neo {
         self.palette_open = false;
         match cmd {
             "sidebar" => self.toggle_sidebar(cx),
-            "inspector" => { self.show_inspector = !self.show_inspector; cx.notify(); }
+            "inspector" => self.toggle_inspector(cx),
             "grid" => { self.view = ViewMode::Grid; cx.notify(); }
             "list" => { self.view = ViewMode::List; cx.notify(); }
             "hidden" => { self.show_hidden = !self.show_hidden; self.refresh_visible(); cx.notify(); }
@@ -3251,13 +3259,6 @@ impl Neo {
         ("Tempat Sampah".into(), IconName::Trash, trash_files_dir()),
     ].into_iter().filter(|(label, _, p)| label == "Terbaru" || p.is_dir()).collect();
 
-    let locations: Vec<(String, IconName, PathBuf, bool)> = self.mounts.iter()
-        .map(|m| {
-            let ic = if m.removable { IconName::Usb } else { IconName::HardDrive };
-            (m.label.clone(), ic, m.path.clone(), m.removable)
-        })
-        .collect();
-
     let sidebar = div()
         .flex_none().w(px(240.)).h_full()
         .flex().flex_col().gap_4().px_3().pt_4().pb_3()
@@ -3297,45 +3298,135 @@ impl Neo {
                                 }))
                         })),
                 )
-                .child(
+                .child({
+                    // LOKASI = tree gaya Windows Explorer: This PC > folder khusus + drive,
+                    // expand hanya subfolder; drive tampil kapasitas + progress saat aktif
+                    type Row = (PathBuf, String, IconName, usize, bool, bool);
+                    let mut rows: Vec<Row> = Vec::new();
+                    fn walk(dir: &Path, depth: usize,
+                            expanded: &HashSet<PathBuf>, show_hidden: bool,
+                            out: &mut Vec<Row>) {
+                        if depth > 6 || out.len() > 400 { return; }
+                        let Ok(rd) = std::fs::read_dir(dir) else { return };
+                        let mut items: Vec<(PathBuf, String)> = rd.flatten()
+                            .filter_map(|i| {
+                                let name = i.file_name().to_string_lossy().into_owned();
+                                if !show_hidden && name.starts_with('.') { return None; }
+                                if !i.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                                    return None;
+                                }
+                                Some((i.path(), name))
+                            }).collect();
+                        items.sort_by(|a, b| cmp_natural(&a.1, &b.1));
+                        for (path, name) in items.into_iter().take(80) {
+                            out.push((path.clone(), name, IconName::Folder, depth, true, false));
+                            if expanded.contains(&path) {
+                                walk(&path, depth + 1, expanded, show_hidden, out);
+                            }
+                        }
+                    }
+                    let this_pc = PathBuf::from("::this-pc");
+                    rows.push((this_pc.clone(), "This PC".into(), IconName::Monitor, 0, false, false));
+                    if self.tree_expanded.contains(&this_pc) {
+                        let specials: [(&str, &str, IconName); 6] = [
+                            ("Desktop", "Desktop", IconName::Monitor),
+                            ("Documents", "Documents", IconName::FileText),
+                            ("Downloads", "Downloads", IconName::CircleArrowDown),
+                            ("Music", "Music", IconName::Music),
+                            ("Pictures", "Pictures", IconName::Image),
+                            ("Videos", "Videos", IconName::Film),
+                        ];
+                        for (dir_name, label, ic) in specials {
+                            let path = home.join(dir_name);
+                            if path.is_dir() {
+                                rows.push((path.clone(), label.into(), ic, 1, true, false));
+                                if self.tree_expanded.contains(&path) {
+                                    walk(&path, 2, &self.tree_expanded,
+                                         self.show_hidden, &mut rows);
+                                }
+                            }
+                        }
+                        for m in &self.mounts {
+                            rows.push((m.path.clone(), m.label.clone(),
+                                       if m.removable { IconName::Usb } else { IconName::HardDrive },
+                                       1, true, m.removable));
+                            if self.tree_expanded.contains(&m.path) {
+                                walk(&m.path, 2, &self.tree_expanded,
+                                     self.show_hidden, &mut rows);
+                            }
+                        }
+                    }
                     div().flex().flex_col().gap_0p5()
                         .child(section_label("Lokasi"))
-                        .children(locations.into_iter().map(|(label, ic, path, removable)| {
+                        .children(rows.into_iter().map(|(path, name, ic, depth, navigable, removable)| {
+                            let expanded = self.tree_expanded.contains(&path);
+                            let active = navigable && self.cwd == path;
                             let disk = self.disks.iter()
                                 .find(|(dp, _, _, _)| dp == &path).cloned();
-                            let active = self.cwd == path;
-                            let target = path.clone();
+                            let toggle_path = path.clone();
+                            let click_path = path.clone();
                             let drop_target = path.clone();
                             let drop_target2 = path.clone();
                             let eject_path = path.clone();
                             div().flex().flex_col().gap_0p5()
-                                .child(sidebar_item(format!("loc-{label}"), ic, label, active, on_variant())
+                                .child(div().id(SharedString::from(format!("tree-{}", path.display())))
+                                .flex().items_center().gap_1()
+                                .pl(px(8. + depth as f32 * 14.)).pr_2().py_0p5()
+                                .rounded(px(6.)).cursor_pointer()
+                                .when(active, |d| d.bg(primary_container()))
+                                .when(!active, |d| d.hover(|st| st.bg(container_low())))
                                 .drag_over::<DraggedFiles>(|style, _, _, _| style.bg(primary_container()))
                                 .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(primary_container()))
                                 .on_drop(cx.listener(move |this, drag: &DraggedFiles, _, cx| {
-                                    let paths: Vec<PathBuf> = drag.0.iter().map(|(p, _)| p.clone()).collect();
-                                    this.drop_into(drop_target.clone(), paths, false, cx);
+                                    if navigable {
+                                        let paths: Vec<PathBuf> = drag.0.iter().map(|(p, _)| p.clone()).collect();
+                                        this.drop_into(drop_target.clone(), paths, false, cx);
+                                    }
                                 }))
                                 .on_drop(cx.listener(move |this, ext: &ExternalPaths, _, cx| {
-                                    this.drop_into(drop_target2.clone(), ext.paths().to_vec(), true, cx);
+                                    if navigable {
+                                        this.drop_into(drop_target2.clone(), ext.paths().to_vec(), true, cx);
+                                    }
                                 }))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.navigate(target.clone(), cx)
-                                }))
+                                .child(
+                                    div().id(SharedString::from(format!("tree-t-{}", path.display())))
+                                        .size(px(16.)).flex().items_center().justify_center()
+                                        .rounded(px(4.)).hover(|st| st.bg(container_high()))
+                                        .child(icon(
+                                            if expanded { IconName::ChevronDown }
+                                            else { IconName::ChevronRight },
+                                            12., on_variant()))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            if !this.tree_expanded.remove(&toggle_path) {
+                                                this.tree_expanded.insert(toggle_path.clone());
+                                            }
+                                            cx.notify();
+                                        })))
+                                .child(icon(ic, 14.,
+                                    if depth == 0 { primary() } else { folder_blue() }))
+                                .child(div().flex_1().min_w_0().truncate()
+                                    .text_size(px(12.))
+                                    .when(depth == 0, |d| d.font_weight(FontWeight::SEMIBOLD))
+                                    .text_color(if active || depth == 0 {
+                                        on_surface()
+                                    } else { on_variant() })
+                                    .child(name))
                                 .children(disk.clone().map(|(_, total_b, used_b, avail_b)| {
-                                    div().ml_auto().child(mono_text(
+                                    mono_text(
                                         if active && total_b > 0 {
                                             format!("{}%", (used_b as f64 * 100.0 / total_b as f64).round() as u64)
                                         } else {
                                             fmt_size(avail_b)
-                                        }, 11., on_variant()))
+                                        }, 11., on_variant())
                                 }))
                                 .when(removable, |d| d.child(
                                     div().id(SharedString::from(format!("eject-{}", eject_path.display())))
-                                        .ml_auto().p_0p5().rounded(px(4.)).cursor_pointer()
+                                        .p_0p5().rounded(px(4.)).cursor_pointer()
                                         .hover(|s| s.bg(container_high()))
                                         .child(icon(IconName::Eject, 13., on_variant()))
                                         .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
                                             let out = std::process::Command::new("gio")
                                                 .args(["mount", "-u"])
                                                 .arg(&eject_path)
@@ -3350,21 +3441,32 @@ impl Neo {
                                             this.mounts = list_mounts();
                                             cx.notify();
                                         })),
-                                )))
+                                ))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if navigable {
+                                        this.tree_expanded.insert(click_path.clone());
+                                        this.navigate(click_path.clone(), cx);
+                                    } else {
+                                        if !this.tree_expanded.remove(&click_path) {
+                                            this.tree_expanded.insert(click_path.clone());
+                                        }
+                                        cx.notify();
+                                    }
+                                })))
                                 .children(if active { disk } else { None }.map(|(_, total_b, used_b, _avail_b)| {
                                     let frac = if total_b > 0 {
                                         used_b as f32 / total_b as f32
                                     } else { 0.0 };
-                                    div().flex().flex_col().gap_0p5().px_2p5().pb_1()
+                                    div().flex().flex_col().gap_0p5()
+                                        .pl(px(8. + depth as f32 * 14. + 20.)).pr_2().pb_1()
                                         .child(div().w_full().h(px(4.)).rounded_full()
                                             .bg(container_high()).overflow_hidden()
                                             .child(div().h_full().rounded_full()
                                                 .bg(if frac > 0.9 { rgb(0xff3b30).into() } else { primary() })
                                                 .w(relative(frac.min(1.0)))))
-
                                 }))
-                        })),
-                )
+                        }))
+                })
                 .child(
                     div().flex().flex_col().gap_0p5()
                         .child(section_label("Disematkan"))
@@ -3407,112 +3509,6 @@ impl Neo {
                                 .child("Ctrl+D untuk menyematkan"),
                         )),
                 )
-                .child({
-                    // Struktur gaya Windows Explorer: This PC > folder khusus + drive,
-                    // expand hanya subfolder (nav pane Explorer tidak menampilkan file)
-                    let mut rows: Vec<(PathBuf, String, IconName, usize, bool)> = Vec::new();
-                    fn walk(dir: &Path, depth: usize,
-                            expanded: &HashSet<PathBuf>, show_hidden: bool,
-                            out: &mut Vec<(PathBuf, String, IconName, usize, bool)>) {
-                        if depth > 6 || out.len() > 400 { return; }
-                        let Ok(rd) = std::fs::read_dir(dir) else { return };
-                        let mut items: Vec<(PathBuf, String)> = rd.flatten()
-                            .filter_map(|i| {
-                                let name = i.file_name().to_string_lossy().into_owned();
-                                if !show_hidden && name.starts_with('.') { return None; }
-                                if !i.file_type().map(|t| t.is_dir()).unwrap_or(false) {
-                                    return None;
-                                }
-                                Some((i.path(), name))
-                            }).collect();
-                        items.sort_by(|a, b| cmp_natural(&a.1, &b.1));
-                        for (path, name) in items.into_iter().take(80) {
-                            out.push((path.clone(), name, IconName::Folder, depth, true));
-                            if expanded.contains(&path) {
-                                walk(&path, depth + 1, expanded, show_hidden, out);
-                            }
-                        }
-                    }
-                    let this_pc = PathBuf::from("::this-pc");
-                    rows.push((this_pc.clone(), "This PC".into(), IconName::Monitor, 0, false));
-                    if self.tree_expanded.contains(&this_pc) {
-                        let specials: [(&str, &str, IconName); 6] = [
-                            ("Desktop", "Desktop", IconName::Monitor),
-                            ("Documents", "Documents", IconName::FileText),
-                            ("Downloads", "Downloads", IconName::CircleArrowDown),
-                            ("Music", "Music", IconName::Music),
-                            ("Pictures", "Pictures", IconName::Image),
-                            ("Videos", "Videos", IconName::Film),
-                        ];
-                        for (dir_name, label, ic) in specials {
-                            let path = home.join(dir_name);
-                            if path.is_dir() {
-                                rows.push((path.clone(), label.into(), ic, 1, true));
-                                if self.tree_expanded.contains(&path) {
-                                    walk(&path, 2, &self.tree_expanded,
-                                         self.show_hidden, &mut rows);
-                                }
-                            }
-                        }
-                        for m in &self.mounts {
-                            rows.push((m.path.clone(), m.label.clone(),
-                                       IconName::HardDrive, 1, true));
-                            if self.tree_expanded.contains(&m.path) {
-                                walk(&m.path, 2, &self.tree_expanded,
-                                     self.show_hidden, &mut rows);
-                            }
-                        }
-                    }
-                    div().flex().flex_col().gap_0p5()
-                        .child(section_label("Struktur"))
-                        .children(rows.into_iter().map(|(path, name, ic, depth, navigable)| {
-                            let expanded = self.tree_expanded.contains(&path);
-                            let active = navigable && self.cwd == path;
-                            let toggle_path = path.clone();
-                            let click_path = path.clone();
-                            div().id(SharedString::from(format!("tree-{}", path.display())))
-                                .flex().items_center().gap_1()
-                                .pl(px(8. + depth as f32 * 14.)).pr_2().py_0p5()
-                                .rounded(px(6.)).cursor_pointer()
-                                .when(active, |d| d.bg(primary_container()))
-                                .when(!active, |d| d.hover(|st| st.bg(container_low())))
-                                .child(
-                                    div().id(SharedString::from(format!("tree-t-{}", path.display())))
-                                        .size(px(16.)).flex().items_center().justify_center()
-                                        .rounded(px(4.)).hover(|st| st.bg(container_high()))
-                                        .child(icon(
-                                            if expanded { IconName::ChevronDown }
-                                            else { IconName::ChevronRight },
-                                            12., on_variant()))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            if !this.tree_expanded.remove(&toggle_path) {
-                                                this.tree_expanded.insert(toggle_path.clone());
-                                            }
-                                            cx.notify();
-                                        })))
-                                .child(icon(ic, 14.,
-                                    if depth == 0 { primary() } else { folder_blue() }))
-                                .child(div().flex_1().min_w_0().truncate()
-                                    .text_size(px(12.))
-                                    .when(depth == 0, |d| d.font_weight(FontWeight::SEMIBOLD))
-                                    .text_color(if active || depth == 0 {
-                                        on_surface()
-                                    } else { on_variant() })
-                                    .child(name))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if navigable {
-                                        this.tree_expanded.insert(click_path.clone());
-                                        this.navigate(click_path.clone(), cx);
-                                    } else {
-                                        if !this.tree_expanded.remove(&click_path) {
-                                            this.tree_expanded.insert(click_path.clone());
-                                        }
-                                        cx.notify();
-                                    }
-                                }))
-                        }))
-                })
                 .child(
                     div().flex().flex_col().gap_0p5()
                         .child(section_label("Tag"))
@@ -4441,6 +4437,7 @@ impl Neo {
         overlays.push(
             div().absolute().inset_0().flex().items_center().justify_center()
                 .bg(rgba(0x00000040))
+                .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.stop_propagation()))
                 .child(anim_fade_slide(div().child(
                     div().w(px(360.)).flex().flex_col().gap_3().p_4()
                         .rounded(px(12.)).bg(surface()).shadow_lg()
@@ -4748,7 +4745,8 @@ impl Neo {
     if self.settings_open {
         let toggle = |id: &'static str, label: &'static str, on: bool,
                       cx: &mut Context<Self>, f: fn(&mut Self)| {
-            div().id(id).flex().items_center().gap_2().px_2().py_2().rounded(px(8.))
+            div().id(id).flex().items_center().gap_2().px_3().py_2p5().rounded(px(10.))
+                .bg(card()).border_1().border_color(outline())
                 .cursor_pointer().hover(|st| st.bg(primary_container()))
                 .child(div().flex_1().text_size(px(13.)).text_color(on_surface()).child(label))
                 .child(div().w(px(40.)).h(px(22.)).rounded_full().flex().items_center().px_0p5()
@@ -4771,6 +4769,7 @@ impl Neo {
                 }))
                 .child(anim_fade_slide(div().child(
                     div().w(px(620.)).max_h(px(560.)).flex().flex_col()
+                        .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.stop_propagation()))
                         .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.stop_propagation()))
                         .rounded(px(14.)).bg(surface()).shadow_lg()
                         .border_1().border_color(outline())
@@ -4780,6 +4779,7 @@ impl Neo {
                             .child(div().flex_1().text_size(px(16.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(on_surface()).child("Pengaturan"))
+                            .child(div().text_size(px(11.)).text_color(on_variant()).child("Neo Files"))
                             .child(div().id("settings-close").cursor_pointer()
                                 .child(icon(IconName::X, 18., on_variant()))
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -4787,9 +4787,10 @@ impl Neo {
                                     cx.notify();
                                 }))))
                         .child(div().id("settings-scroll").flex_1().min_h_0().overflow_y_scroll()
-                            .flex().flex_col().gap_1().p_4()
+                            .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.stop_propagation()))
+                            .flex().flex_col().gap_2().p_4().bg(container_low())
                             .child(section_label("Tampilan"))
-                            .child(div().flex().flex_wrap().gap_2().py_1()
+                            .child(div().flex().flex_wrap().gap_2().p_3().rounded(px(12.)).bg(card()).border_1().border_color(outline())
                                 .children(THEMES.iter().enumerate().map(|(ix, t)| {
                                     let active = self.theme_ix == ix;
                                     div().id(SharedString::from(format!("set-theme-{ix}")))
@@ -4815,14 +4816,13 @@ impl Neo {
                             .child(toggle("set-sidebar", "Tampilkan bilah sisi", self.show_sidebar, cx,
                                 |this| { this.show_sidebar = !this.show_sidebar; this.sidebar_anim += 1; }))
                             .child(toggle("set-inspector", "Tampilkan panel info", self.show_inspector, cx,
-                                |this| this.show_inspector = !this.show_inspector))
+                                |this| { this.show_inspector = !this.show_inspector; this.inspector_anim += 1; }))
                             .child(toggle("set-hidden", "Tampilkan berkas tersembunyi", self.show_hidden, cx,
                                 |this| this.show_hidden = !this.show_hidden))
                             .child(toggle("set-list", "Tampilan daftar (bukan ikon)", self.view == ViewMode::List, cx,
                                 |this| this.view = if this.view == ViewMode::List { ViewMode::Grid } else { ViewMode::List }))
-                            .child(div().h(px(1.)).bg(outline()).my_2())
                             .child(section_label("Sortir"))
-                            .child(div().flex().flex_wrap().gap_1p5().py_1()
+                            .child(div().flex().flex_wrap().gap_1p5().p_3().rounded(px(12.)).bg(card()).border_1().border_color(outline())
                                 .children([SortMode::Name, SortMode::Date, SortMode::Created,
                                            SortMode::Size, SortMode::Kind, SortMode::Extension]
                                     .into_iter().map(|mode| {
@@ -4847,9 +4847,8 @@ impl Neo {
                                 |this| this.sort_desc = !this.sort_desc))
                             .child(toggle("set-folders", "Folder di atas", self.folders_first, cx,
                                 |this| this.folders_first = !this.folders_first))
-                            .child(div().h(px(1.)).bg(outline()).my_2())
                             .child(section_label("Aksi Cepat"))
-                            .child(div().flex().gap_2().px_2().py_1()
+                            .child(div().flex().gap_2().p_3().rounded(px(12.)).bg(card()).border_1().border_color(outline())
                                 .child(div().id("set-new-folder").px_3().py_1p5().rounded(px(6.))
                                     .bg(container_low()).cursor_pointer()
                                     .hover(|s| s.bg(primary_container()))
@@ -4867,15 +4866,14 @@ impl Neo {
                                         let path = this.cwd.clone();
                                         this.new_tab(path, cx);
                                     }))))
-                            .child(div().h(px(1.)).bg(outline()).my_2())
                             .child(section_label("AI"))
-                            .child(div().px_2().py_1().text_size(px(12.)).text_color(on_variant())
+                            .child(div().p_3().rounded(px(12.)).bg(card()).border_1().border_color(outline()).text_size(px(12.)).text_color(on_variant())
                                 .child(if load_ai_config().0.is_empty() {
                                     "API key belum diisi. Tempel API key OpenAI-compatible kamu, lalu Simpan. Key disimpan teks biasa di folder config Neo (ai.txt) — jangan bagikan berkas itu."
                                 } else {
                                     "API key tersimpan. Tempel key baru untuk mengganti. Key disimpan teks biasa di ai.txt folder config Neo."
                                 }))
-                            .child(div().flex().gap_2().px_2().py_1()
+                            .child(div().flex().gap_2().p_3().rounded(px(12.)).bg(card()).border_1().border_color(outline())
                                 .child(div().flex_1().min_w_0()
                                     .child(Input::new(&self.ai_key_input).appearance(false)))
                                 .child(div().id("set-ai-save").px_3().py_1p5().rounded(px(6.))
@@ -4891,9 +4889,8 @@ impl Neo {
                                         }
                                         cx.notify();
                                     }))))
-                            .child(div().h(px(1.)).bg(outline()).my_2())
                             .child(section_label("Tentang"))
-                            .child(div().px_2().py_1().text_size(px(12.)).text_color(on_variant())
+                            .child(div().p_3().rounded(px(12.)).bg(card()).border_1().border_color(outline()).text_size(px(12.)).text_color(on_variant())
                                 .child(format!("Neo Files 0.2.0 — Rust + GPUI. Tema aktif: {}. Pengaturan tersimpan di {}.",
                                     THEMES[self.theme_ix].name,
                                     settings_file().display()))),
@@ -5534,7 +5531,7 @@ impl Render for Neo {
                         cx.notify();
                     }
                     "r" if ctrl => { this.reload(); cx.notify(); }
-                    "i" if ctrl => { this.show_inspector = !this.show_inspector; cx.notify(); }
+                    "i" if ctrl => this.toggle_inspector(cx),
                     "b" if ctrl => this.toggle_sidebar(cx),
                     "p" if ctrl && ks.modifiers.shift => {
                         this.palette_open = true;
@@ -5647,13 +5644,20 @@ impl Render for Neo {
                                         220, 14., 0.,
                                     )),
                             )
-                            .when(self.show_inspector, |d| d.child(anim_fade_slide(
-                                div().flex_none().h_full().flex().child(inspector),
-                                format!("insp-{}", self.selected.iter().next()
-                                    .map(|p| p.display().to_string())
-                                    .unwrap_or_else(|| self.cwd.display().to_string())),
-                                200, 12., 0.,
-                            ))),
+                            .child({
+                                let open = self.show_inspector;
+                                div().flex_none().h_full().overflow_hidden()
+                                    .child(div().w(px(288.)).h_full().flex().child(inspector))
+                                    .with_animation(
+                                        SharedString::from(format!("inspector-{}", self.inspector_anim)),
+                                        Animation::new(std::time::Duration::from_millis(240))
+                                            .with_easing(ease_out),
+                                        move |el, delta| {
+                                            let w = if open { 288. * delta } else { 288. * (1.0 - delta) };
+                                            el.w(px(w)).opacity(if open { delta } else { 1.0 - delta })
+                                        },
+                                    )
+                            }),
                     )
                     .child(footer),
             )
