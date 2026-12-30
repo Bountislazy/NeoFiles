@@ -2,7 +2,7 @@
 //! Tampilan mengikuti mockup Finder macOS tema terang dari Bagus:
 //! sidebar Favorit/Lokasi/Tag, toolbar segmented Ikon/Daftar,
 //! grid ikon besar, inspector kanan, status bar ramping.
-#![recursion_limit = "512"]
+#![recursion_limit = "1024"]
 
 mod assets;
 mod ui;
@@ -35,7 +35,6 @@ fn outline() -> Hsla { rgb(0xd2d2d7).into() }
 fn primary() -> Hsla { rgb(0x0066cc).into() }
 fn primary_container() -> Hsla { rgba(0xe5f1ffb3).into() }
 fn folder_blue() -> Hsla { rgb(0x3b99fc).into() }
-fn secondary() -> Hsla { rgb(0x5856d6).into() }
 
 // ----------------------------------------------------------------- model
 #[derive(Clone)]
@@ -84,62 +83,61 @@ fn kind_of(path: &Path, is_dir: bool) -> &'static str {
     }
 }
 
-fn icon_of(entry: &Entry) -> IconName {
-    match entry.kind {
-        "Folder" | "Folder Tersembunyi" => IconName::Folder,
-        "Gambar" => IconName::Image,
-        "Video" => IconName::Film,
-        "Audio" => IconName::Music,
-        "Arsip" | "Arsip Tar" => IconName::Archive,
-        "Skrip Shell" => IconName::Terminal,
-        "Konfigurasi YAML" | "Konfigurasi TOML" | "Dokumen JSON" | "Kode" | "Kode Rust" | "Skrip Python" => IconName::FileCode,
-        "Dokumen PDF" | "Dokumen" | "Dokumen Markdown" => IconName::FileText,
-        _ => IconName::File,
-    }
-}
 
-fn icon_color(entry: &Entry) -> Hsla {
-    if entry.broken_link { return rgb(0xff9500).into(); }
-    match entry.kind {
-        "Folder" => folder_blue(),
-        "Folder Tersembunyi" => rgba(0x3b99fc99).into(),
-        "Gambar" => rgb(0x0a84ff).into(),
-        "Video" => rgb(0xff375f).into(),
-        "Audio" => rgb(0xbf5af2).into(),
-        "Arsip" | "Arsip Tar" => rgb(0xff9500).into(),
-        "Skrip Shell" => rgb(0x34c759).into(),
-        "Konfigurasi YAML" | "Konfigurasi TOML" | "Dokumen JSON" | "Kode" | "Kode Rust" | "Skrip Python" => secondary(),
-        _ => on_variant(),
+
+fn entry_from_dir(item: &std::fs::DirEntry) -> Entry {
+    let p = item.path();
+    // file_type comes from the dirent itself (no stat); metadata() follows
+    // symlinks with a single stat. Two stats per entry doubled load time.
+    let is_symlink = item.file_type().map(|t| t.is_symlink()).unwrap_or(false);
+    let md_result = item.metadata();
+    let locked = matches!(&md_result, Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied);
+    let md = md_result.ok();
+    let broken_link = is_symlink && md.is_none() && !locked;
+    let is_dir = md.as_ref().map(|m| m.is_dir()).unwrap_or(false);
+    Entry {
+        name: item.file_name().to_string_lossy().into_owned(),
+        size: md.as_ref().map(|m| m.len()).unwrap_or(0),
+        modified: md.as_ref().and_then(|m| m.modified().ok()),
+        mode: md.as_ref().map(|m| m.mode()).unwrap_or(0),
+        kind: kind_of(&p, is_dir),
+        path: p,
+        is_dir,
+        is_symlink,
+        broken_link,
+        locked,
     }
 }
 
 fn load_dir(path: &Path) -> Result<Vec<Entry>, String> {
     let rd = std::fs::read_dir(path)
         .map_err(|e| format!("Tidak bisa membuka {}: {e}", path.display()))?;
-    let mut entries = Vec::new();
-    for item in rd.flatten() {
-        let p = item.path();
-        let link_md = std::fs::symlink_metadata(&p).ok();
-        let is_symlink = link_md.as_ref().map(|m| m.file_type().is_symlink()).unwrap_or(false);
-        let md_result = std::fs::metadata(&p);
-        let locked = matches!(&md_result, Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied);
-        let md = md_result.ok();
-        let broken_link = is_symlink && md.is_none() && !locked;
-        let is_dir = md.as_ref().map(|m| m.is_dir()).unwrap_or(false);
-        entries.push(Entry {
-            name: item.file_name().to_string_lossy().into_owned(),
-            size: md.as_ref().map(|m| m.len()).unwrap_or(0),
-            modified: md.as_ref().and_then(|m| m.modified().ok()),
-            mode: md.as_ref().map(|m| m.mode()).unwrap_or(0),
-            kind: kind_of(&p, is_dir),
-            path: p,
-            is_dir,
-            is_symlink,
-            broken_link,
-            locked,
+    let items: Vec<std::fs::DirEntry> = rd.flatten().collect();
+    // Metadata stats dominate on huge folders; fan them out past a few
+    // thousand entries (100k files: ~300ms serial -> well under 100ms).
+    if items.len() > 4000 {
+        let threads = std::thread::available_parallelism()
+            .map(|n| n.get()).unwrap_or(4).clamp(2, 8);
+        let chunk = items.len().div_ceil(threads);
+        let parts: Vec<Vec<Entry>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = items.chunks(chunk)
+                .map(|c| scope.spawn(move || c.iter().map(entry_from_dir).collect::<Vec<_>>()))
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap_or_default()).collect()
         });
+        let mut entries = Vec::with_capacity(items.len());
+        for part in parts { entries.extend(part); }
+        Ok(entries)
+    } else {
+        Ok(items.iter().map(entry_from_dir).collect())
     }
-    Ok(entries)
+}
+
+/// ASCII case-insensitive compare without allocating lowercase copies;
+/// sort comparators run O(n log n) times on huge folders.
+fn cmp_ci(a: &str, b: &str) -> std::cmp::Ordering {
+    a.bytes().map(|c| c.to_ascii_lowercase())
+        .cmp(b.bytes().map(|c| c.to_ascii_lowercase()))
 }
 
 fn fmt_size(bytes: u64) -> String {
@@ -756,7 +754,7 @@ fn recursive_search(root: &Path, query: &str, show_hidden: bool) -> Vec<Entry> {
         }
     });
     let mut out = results.into_inner().unwrap();
-    out.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+    out.sort_by(|a, b| cmp_ci(&a.name, &b.name));
     out
 }
 
@@ -890,21 +888,6 @@ fn trash_one_progress(path: &Path, job: &JobShared) -> std::io::Result<PathBuf> 
 }
 
 
-fn xdg_badge(entry: &Entry) -> Option<IconName> {
-    if !entry.is_dir || entry.path.parent() != Some(home_dir().as_path()) {
-        return None;
-    }
-    match entry.name.as_str() {
-        "Desktop" => Some(IconName::Monitor),
-        "Documents" => Some(IconName::FileText),
-        "Downloads" => Some(IconName::CircleArrowDown),
-        "Music" => Some(IconName::Music),
-        "Pictures" => Some(IconName::Image),
-        "Projects" => Some(IconName::Code),
-        "Videos" => Some(IconName::Clapperboard),
-        _ => None,
-    }
-}
 
 
 fn smart_label(name: &str, max_chars: usize) -> String {
@@ -939,12 +922,6 @@ fn smart_label(name: &str, max_chars: usize) -> String {
     format!("{h}…{t}")
 }
 
-fn ext_badge(entry: &Entry) -> Option<String> {
-    if entry.is_dir { return None; }
-    let ext = entry.path.extension()?.to_string_lossy().to_ascii_uppercase();
-    if ext.is_empty() || ext.len() > 5 { return None; }
-    Some(ext)
-}
 
 
 fn tags_file() -> PathBuf { home_dir().join(".config/neo/tags.txt") }
@@ -1152,7 +1129,6 @@ struct Neo {
     tags: HashMap<PathBuf, String>,
     tag_filter: Option<String>,
     copied_feedback: bool,
-    preview_cache: Option<(PathBuf, Option<SystemTime>, String)>,
     watched: Arc<Mutex<PathBuf>>,
     _subs: Vec<Subscription>,
 }
@@ -1225,7 +1201,6 @@ impl Neo {
             tags: load_tags(),
             tag_filter: None,
             copied_feedback: false,
-            preview_cache: None,
             watched: Arc::new(Mutex::new(start.clone())),
             _subs: vec![sub],
         };
@@ -1391,14 +1366,14 @@ impl Neo {
         let entries = &self.entries;
         let (sort, desc, folders_first) = (self.sort, self.sort_desc, self.folders_first);
         if !self.recent_mode && self.tag_filter.is_none() {
-            vis.sort_by(|&a, &b| {
+            vis.sort_unstable_by(|&a, &b| {
                 let (ea, eb) = (&entries[a], &entries[b]);
                 let base = match sort {
-                    SortMode::Name => ea.name.to_ascii_lowercase().cmp(&eb.name.to_ascii_lowercase()),
+                    SortMode::Name => cmp_ci(&ea.name, &eb.name),
                     SortMode::Date => ea.modified.cmp(&eb.modified),
                     SortMode::Size => ea.size.cmp(&eb.size),
                     SortMode::Kind => ea.kind.cmp(&eb.kind)
-                        .then_with(|| ea.name.to_ascii_lowercase().cmp(&eb.name.to_ascii_lowercase())),
+                        .then_with(|| cmp_ci(&ea.name, &eb.name)),
                 };
                 let base = if desc { base.reverse() } else { base };
                 if folders_first {
@@ -2235,7 +2210,1280 @@ impl Neo {
         let path = self.selected.iter().next()?;
         self.entries.iter().find(|e| &e.path == path).cloned()
     }
+    fn render_sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    let home = home_dir();
+    // ---------------------------------------------------------- sidebar
+    let favorites: Vec<(String, IconName, PathBuf)> = [
+        (user_name(), IconName::House, home.clone()),
+        ("Terbaru".into(), IconName::Clock, home.join(".local/share/recently-used.xbel")),
+        ("Desktop".into(), IconName::Monitor, home.join("Desktop")),
+        ("Dokumen".into(), IconName::FileText, home.join("Documents")),
+        ("Unduhan".into(), IconName::CircleArrowDown, home.join("Downloads")),
+        ("Proyek".into(), IconName::Code, home.join("Projects")),
+        ("Tempat Sampah".into(), IconName::Trash, home.join(".local/share/Trash/files")),
+    ].into_iter().filter(|(label, _, p)| label == "Terbaru" || p.is_dir()).collect();
+
+    let locations: Vec<(String, IconName, PathBuf, bool)> = self.mounts.iter()
+        .map(|m| {
+            let ic = if m.removable { IconName::Usb } else { IconName::HardDrive };
+            (m.label.clone(), ic, m.path.clone(), m.removable)
+        })
+        .collect();
+
+    let sidebar = div()
+        .flex_none().w(px(240.)).h_full()
+        .flex().flex_col().gap_4().px_3().pt_4().pb_3()
+        .bg(sidebar_bg()).border_r_1().border_color(rgba(0xd2d2d7cc))
+        .child(
+            div().id("sidebar-scroll").flex_1().min_h_0().overflow_y_scroll()
+                .flex().flex_col().gap_3()
+                .child(
+                    div().flex().flex_col().gap_0p5()
+                        .child(section_label("Favorit"))
+                        .children(favorites.into_iter().map(|(label, ic, path)| {
+                            let active = self.cwd == path;
+                            let color = if label == "Tempat Sampah" { on_variant() } else { primary() };
+                            let target = path.clone();
+                            let drop_target = path.clone();
+                            let drop_target2 = path.clone();
+                            let is_recent = label == "Terbaru";
+                            sidebar_item(format!("fav-{label}"), ic, label, if is_recent { self.recent_mode } else { active }, color)
+                                .drag_over::<DraggedFiles>(|style, _, _, _| style.bg(primary_container()))
+                                .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(primary_container()))
+                                .on_drop(cx.listener(move |this, drag: &DraggedFiles, _, cx| {
+                                    let paths: Vec<PathBuf> = drag.0.iter().map(|(p, _)| p.clone()).collect();
+                                    this.drop_into(drop_target.clone(), paths, false, cx);
+                                }))
+                                .on_drop(cx.listener(move |this, ext: &ExternalPaths, _, cx| {
+                                    this.drop_into(drop_target2.clone(), ext.paths().to_vec(), true, cx);
+                                }))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if is_recent {
+                                        this.recent_mode = true;
+                                        this.query.clear();
+                                        this.reload();
+                                        cx.notify();
+                                    } else {
+                                        this.navigate(target.clone(), cx)
+                                    }
+                                }))
+                        })),
+                )
+                .child(
+                    div().flex().flex_col().gap_0p5()
+                        .child(section_label("Lokasi"))
+                        .children(locations.into_iter().map(|(label, ic, path, removable)| {
+                            let active = self.cwd == path;
+                            let target = path.clone();
+                            let drop_target = path.clone();
+                            let drop_target2 = path.clone();
+                            let eject_path = path.clone();
+                            sidebar_item(format!("loc-{label}"), ic, label, active, on_variant())
+                                .drag_over::<DraggedFiles>(|style, _, _, _| style.bg(primary_container()))
+                                .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(primary_container()))
+                                .on_drop(cx.listener(move |this, drag: &DraggedFiles, _, cx| {
+                                    let paths: Vec<PathBuf> = drag.0.iter().map(|(p, _)| p.clone()).collect();
+                                    this.drop_into(drop_target.clone(), paths, false, cx);
+                                }))
+                                .on_drop(cx.listener(move |this, ext: &ExternalPaths, _, cx| {
+                                    this.drop_into(drop_target2.clone(), ext.paths().to_vec(), true, cx);
+                                }))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.navigate(target.clone(), cx)
+                                }))
+                                .when(removable, |d| d.child(
+                                    div().id(SharedString::from(format!("eject-{}", eject_path.display())))
+                                        .ml_auto().p_0p5().rounded(px(4.)).cursor_pointer()
+                                        .hover(|s| s.bg(container_high()))
+                                        .child(icon(IconName::Eject, 13., on_variant()))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let out = std::process::Command::new("gio")
+                                                .args(["mount", "-u"])
+                                                .arg(&eject_path)
+                                                .output();
+                                            this.status_msg = Some(match out {
+                                                Ok(o) if o.status.success() =>
+                                                    format!("{} dikeluarkan", eject_path.display()),
+                                                Ok(o) => format!("Gagal mengeluarkan: {}",
+                                                    String::from_utf8_lossy(&o.stderr).trim()),
+                                                Err(e) => format!("Gagal mengeluarkan: {e}"),
+                                            });
+                                            this.mounts = list_mounts();
+                                            cx.notify();
+                                        })),
+                                ))
+                        })),
+                )
+                .child(
+                    div().flex().flex_col().gap_0p5()
+                        .child(section_label("Bookmark"))
+                        .children(self.bookmarks.clone().into_iter()
+                            .filter(|path| !self.mounts.iter().any(|m| &m.path == path))
+                            .map(|path| {
+                            let label = path.file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| path.display().to_string());
+                            let active = self.cwd == path;
+                            let target = path.clone();
+                            let drop_target = path.clone();
+                            let drop_target2 = path.clone();
+                            let remove_path = path.clone();
+                            sidebar_item(format!("bm-{}", path.display()), IconName::Bookmark, label, active, primary())
+                                .drag_over::<DraggedFiles>(|style, _, _, _| style.bg(primary_container()))
+                                .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(primary_container()))
+                                .on_drop(cx.listener(move |this, drag: &DraggedFiles, _, cx| {
+                                    let paths: Vec<PathBuf> = drag.0.iter().map(|(p, _)| p.clone()).collect();
+                                    this.drop_into(drop_target.clone(), paths, false, cx);
+                                }))
+                                .on_drop(cx.listener(move |this, ext: &ExternalPaths, _, cx| {
+                                    this.drop_into(drop_target2.clone(), ext.paths().to_vec(), true, cx);
+                                }))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.navigate(target.clone(), cx)
+                                }))
+                                .child(
+                                    div().id(SharedString::from(format!("bm-x-{}", remove_path.display())))
+                                        .ml_auto().p_0p5().rounded(px(4.)).cursor_pointer()
+                                        .hover(|s| s.bg(container_high()))
+                                        .child(icon(IconName::X, 12., on_variant()))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.remove_bookmark(&remove_path.clone(), cx);
+                                        })),
+                                )
+                        }))
+                        .when(self.bookmarks.iter().all(|path| self.mounts.iter().any(|m| &m.path == path)), |d| d.child(
+                            div().px_2().py_1().text_size(px(12.)).text_color(on_variant())
+                                .child("Ctrl+D untuk menambah"),
+                        )),
+                )
+                .child(
+                    div().flex().flex_col().gap_0p5()
+                        .child(section_label("Tag"))
+                        .children(NeoTag::ALL.into_iter().map(|tag| {
+                            let label = tag.label();
+                            let active = self.tag_filter.as_deref() == Some(label);
+                            div().id(SharedString::from(format!("tag-{label}")))
+                                .flex().items_center().gap_2p5().px_2().py_1().rounded(px(6.))
+                                .cursor_pointer()
+                                .when(active, |d| d.bg(container_high()))
+                                .hover(|s| s.bg(rgba(0xe2e2e699)))
+                                .child(div().size(px(10.)).rounded_full().bg(tag.dot_color()))
+                                .child(div().text_size(px(13.))
+                                    .text_color(if active { on_surface() } else { on_variant() })
+                                    .when(active, |d| d.font_weight(FontWeight::SEMIBOLD))
+                                    .child(label))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.tag_filter = Some(label.to_string());
+                                    this.recent_mode = false;
+                                    this.query.clear();
+                                    this.reload();
+                                    cx.notify();
+                                }))
+                        })),
+                )
+        );
+
+    sidebar.into_any_element()
+    }
+
+    fn render_toolbar(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    let can_back = self.history_ix > 0;
+    let can_fwd = self.history_ix + 1 < self.history.len();
+    // ---------------------------------------------------------- toolbar
+    let mut crumbs: Vec<(String, PathBuf)> = Vec::new();
+    {
+        let mut acc = PathBuf::from("/");
+        for comp in self.cwd.components().skip(1) {
+            acc.push(comp);
+            crumbs.push((comp.as_os_str().to_string_lossy().into_owned(), acc.clone()));
+        }
+    }
+    let divider = || div().w(px(1.)).h(px(16.)).bg(outline()).flex_none();
+    let tool_btn = |id: &'static str, ic: IconName, active: bool| {
+        div().id(id).size(px(28.)).rounded(px(6.))
+            .flex().items_center().justify_center().cursor_pointer()
+            .when(active, |d| d.bg(primary_container()))
+            .hover(|s| s.bg(container_low()))
+            .child(icon(ic, 17., if active { primary() } else { on_variant() }))
+    };
+    let seg = |id: &'static str, ic: IconName, label: &'static str, active: bool| {
+        div().id(id)
+            .flex().items_center().gap_1p5().px_2p5().py_1().rounded(px(6.))
+            .cursor_pointer()
+            .when(active, |d| d.bg(surface()).shadow_sm())
+            .when(!active, |d| d.hover(|s| s.bg(container_high())))
+            .child(icon(ic, 15., if active { on_surface() } else { on_variant() }))
+            .child(div().text_size(px(12.))
+                .text_color(if active { on_surface() } else { on_variant() })
+                .child(label))
+    };
+
+    let breadcrumb: AnyElement = if self.editing_path {
+        div().flex_1().min_w_0().child(Input::new(&self.path_input)).into_any_element()
+    } else if self.recent_mode {
+        div().flex_1().min_w_0().flex().items_center().gap_2().px_2()
+            .child(icon(IconName::Clock, 15., on_variant()))
+            .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD)
+                .text_color(on_surface()).child("Terbaru"))
+            .into_any_element()
+    } else if let Some(tag) = &self.tag_filter {
+        div().flex_1().min_w_0().flex().items_center().gap_2().px_2()
+            .child(icon(IconName::Tag, 15., on_variant()))
+            .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD)
+                .text_color(on_surface()).child(format!("Tag: {tag}")))
+            .into_any_element()
+    } else {
+        div().id("breadcrumb")
+            .flex_1().min_w_0().flex().items_center().gap_1().px_2().py_1()
+            .rounded(px(6.)).overflow_hidden().cursor_text()
+            .hover(|s| s.bg(container_low()))
+            .child(icon(IconName::House, 14., on_variant()))
+            .children(crumbs.into_iter().enumerate().map(|(i, (label, path))| {
+                let last = path == self.cwd;
+                div().flex().items_center().gap_1()
+                    .when(i > 0, |d| d.child(icon(IconName::ChevronRight, 12., on_variant())))
+                    .child(
+                        div().id(SharedString::from(format!("crumb-{i}")))
+                            .px_1p5().py_0p5().rounded(px(4.)).cursor_pointer()
+                            .hover(|s| s.bg(container_high()))
+                            .text_size(px(13.))
+                            .when(last, |d| d.font_weight(FontWeight::SEMIBOLD)
+                                .text_color(on_surface()))
+                            .when(!last, |d| d.text_color(on_variant()))
+                            .child(label)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.navigate(path.clone(), cx);
+                            })),
+                    )
+            }))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.editing_path = true;
+                let cwd = this.cwd.display().to_string();
+                this.path_input.update(cx, |state, cx| {
+                    state.set_value(cwd, window, cx);
+                    state.focus(window, cx);
+                });
+                cx.notify();
+            }))
+            .into_any_element()
+    };
+
+    let toolbar = div()
+        .flex_none().flex().items_center().gap_2().px_3().py_2()
+        .bg(surface()).border_b_1().border_color(rgba(0xd2d2d7cc))
+        .child(
+            div().id("nav-back").size(px(28.)).rounded(px(6.))
+                .flex().items_center().justify_center()
+                .when(can_back, |d| d.cursor_pointer().hover(|s| s.bg(container_low())))
+                .child(icon(IconName::ChevronLeft, 18.,
+                    if can_back { on_surface() } else { rgba(0x51515455).into() }))
+                .on_click(cx.listener(|this, _, _, cx| this.go_history(-1, cx))),
+        )
+        .child(
+            div().id("nav-fwd").size(px(28.)).rounded(px(6.))
+                .flex().items_center().justify_center()
+                .when(can_fwd, |d| d.cursor_pointer().hover(|s| s.bg(container_low())))
+                .child(icon(IconName::ChevronRight, 18.,
+                    if can_fwd { on_surface() } else { rgba(0x51515455).into() }))
+                .on_click(cx.listener(|this, _, _, cx| this.go_history(1, cx))),
+        )
+        .child(breadcrumb)
+        .child(divider())
+        .child(
+            div().flex().items_center().gap_0p5().p_0p5().rounded(px(8.))
+                .bg(container_high())
+                .child(seg("view-grid", IconName::LayoutGrid, "Ikon", self.view == ViewMode::Grid)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.view = ViewMode::Grid; cx.notify();
+                    })))
+                .child(seg("view-list", IconName::List, "Daftar", self.view == ViewMode::List)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.view = ViewMode::List; cx.notify();
+                    }))),
+        )
+        .child(
+            div().id("sort-btn")
+                .flex().items_center().gap_1p5().px_2p5().py_1p5().rounded(px(6.))
+                .cursor_pointer().hover(|s| s.bg(container_low()))
+                .border_1().border_color(outline())
+                .child(icon(IconName::ArrowUpDown, 14., on_variant()))
+                .child(div().text_size(px(12.)).text_color(on_surface())
+                    .child(self.sort.label()))
+                .child(icon(
+                    if self.sort_desc { IconName::ArrowDown } else { IconName::ArrowUp },
+                    12., on_variant()))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.sort_menu_open = !this.sort_menu_open;
+                    cx.notify();
+                })),
+        )
+        .child(divider())
+        .child(tool_btn("new-folder", IconName::FolderPlus, false)
+            .on_click(cx.listener(|this, _, _, cx| this.new_folder(cx))))
+        .child(tool_btn("toggle-hidden",
+                if self.show_hidden { IconName::Eye } else { IconName::EyeOff },
+                self.show_hidden)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.show_hidden = !this.show_hidden;
+                this.refresh_visible();
+                cx.notify();
+            })))
+        .child(tool_btn("toggle-inspector", IconName::PanelRight, self.show_inspector)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.show_inspector = !this.show_inspector;
+                cx.notify();
+            })))
+        .child(tool_btn("new-tab", IconName::SquarePlus, false)
+            .on_click(cx.listener(|this, _, _, cx| {
+                let path = this.cwd.clone();
+                this.new_tab(path, cx);
+            })))
+        .child(divider())
+        .child(
+            div().w(px(230.)).flex_none().flex().items_center().gap_1()
+                .px_2().py_0p5().rounded(px(8.)).bg(surface())
+                .border_1().border_color(outline())
+                .child(icon(IconName::Search, 15., on_variant()))
+                .child(div().flex_1().min_w_0().child(Input::new(&self.search)))
+                .child(
+                    div().id("recursive-toggle").size(px(24.)).rounded(px(5.))
+                        .flex().items_center().justify_center().cursor_pointer()
+                        .when(self.recursive, |d| d.bg(primary_container()))
+                        .hover(|s| s.bg(sidebar_bg()))
+                        .child(icon(IconName::FolderSearch, 15.,
+                            if self.recursive { primary() } else { on_variant() }))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.recursive = !this.recursive;
+                            this.status_msg = Some(if this.recursive {
+                                "Cari di subfolder aktif".into()
+                            } else {
+                                "Pencarian hanya folder ini".into()
+                            });
+                            this.on_query_changed(cx);
+                        })),
+                ),
+        );
+
+    toolbar.into_any_element()
+    }
+
+    fn render_body(&mut self, tile_w: f32, cx: &mut Context<Self>) -> AnyElement {
+    // ------------------------------------------------------------- body
+    let body: AnyElement = if let Some(err) = &self.error {
+        div().flex_1().flex().items_center().justify_center().p_6()
+            .text_size(px(13.)).text_color(on_variant()).child(err.clone())
+            .into_any_element()
+    } else if self.visible.is_empty() {
+        div().flex_1().flex().items_center().justify_center().p_6()
+            .text_size(px(13.)).text_color(on_variant())
+            .child(if self.query.is_empty() {
+                "Folder kosong".to_string()
+            } else {
+                format!("Tidak ada hasil untuk \"{}\"", self.query)
+            })
+            .into_any_element()
+    } else if self.view == ViewMode::Grid {
+        let cols = self.grid_cols.max(1);
+        v_virtual_list(
+            cx.entity(), "grid", self.grid_sizes.clone(),
+            move |this, range, _window, cx| {
+                range.map(|row| {
+                    let start = row * cols;
+                    let end = (start + cols).min(this.visible.len());
+                    div().w_full().h(px(136.)).px_4()
+                        .flex().items_start().gap_2()
+                        .children((start..end).map(|vi| {
+                            let entry = this.entries[this.visible[vi]].clone();
+                            this.entry_tile(&entry, tile_w, cx)
+                        }))
+                }).collect()
+            },
+        )
+        .track_scroll(&self.grid_scroll)
+        .flex_1().min_h_0().pt_4().pb_6()
+        .into_any_element()
+    } else {
+        div().flex_1().min_h_0().flex().flex_col()
+            .child(
+                div().flex_none().flex().items_center().gap_2().px_3().py_2()
+                    .border_b_1().border_color(rgba(0xd2d2d7cc))
+                    .child(div().w(px(21.)).flex_none())
+                    .child(div().flex_1().min_w_0().text_size(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD).text_color(on_variant())
+                        .child("Nama"))
+                    .child(div().flex_none().w(px(150.)).text_size(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD).text_color(on_variant())
+                        .child("Tanggal Diubah"))
+                    .child(div().flex_none().w(px(90.)).text_right().text_size(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD).text_color(on_variant())
+                        .child("Ukuran"))
+                    .child(div().flex_none().w(px(110.)).text_size(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD).text_color(on_variant())
+                        .child("Izin"))
+                    .child(div().flex_none().w(px(130.)).text_size(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD).text_color(on_variant())
+                        .child("Jenis")),
+            )
+            .child(
+                v_virtual_list(
+                    cx.entity(), "list", self.item_sizes.clone(),
+                    |this, range, _window, cx| {
+                        range.map(|vi| {
+                            let entry = this.entries[this.visible[vi]].clone();
+                            this.entry_row(&entry, cx)
+                        }).collect()
+                    },
+                )
+                .track_scroll(&self.scroll)
+                .flex_1().min_h_0(),
+            )
+            .into_any_element()
+    };
+
+    body
+    }
+
+    fn render_inspector(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    let home = home_dir();
+    let total = self.visible.len();
+    let title = if let Some(tag) = &self.tag_filter { format!("Tag: {tag}") } else if self.recent_mode { "Terbaru".into() } else if self.cwd == home { user_name() } else { self.cwd.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "/".into()) };
+    // -------------------------------------------------------- inspector
+    let sel = self.selected_entry();
+    if let Some(entry) = &sel {
+        if entry.is_dir && self.props_size_for.as_ref() != Some(&entry.path) {
+            self.props_size_for = Some(entry.path.clone());
+            self.props_size = None;
+            let path = entry.path.clone();
+            cx.spawn(async move |this, cx| {
+                let size = cx.background_spawn(async move { dir_size(&path) }).await;
+                let _ = this.update(cx, |neo, cx| {
+                    neo.props_size = Some(size);
+                    cx.notify();
+                });
+            }).detach();
+        }
+    }
+    let shown = sel.clone().or_else(|| entry_of(self.cwd.clone()));
+    let inspector = div()
+        .flex_none().w(px(240.)).h_full()
+        .bg(container_low()).border_l_1().border_color(rgba(0xd2d2d7cc))
+        .child(
+            div().id("inspector-scroll").size_full().overflow_y_scroll()
+                .flex().flex_col().gap_3().p_4()
+                .children(shown.as_ref().map(|entry| {
+                    let thumb = self.thumbs.get(&entry.path).cloned();
+                    let subtitle = if entry.is_dir {
+                        match self.props_size {
+                            Some((_, count))
+                                if sel.is_some()
+                                    && self.props_size_for.as_ref() == Some(&entry.path) =>
+                                format!("Folder • {count} item"),
+                            _ if sel.is_none() => format!("Folder • {total} item"),
+                            _ => "Folder".to_string(),
+                        }
+                    } else {
+                        format!("{} • {}", entry.kind, fmt_size(entry.size))
+                    };
+                    let preview_text = if !entry.is_dir && entry.size < 2_000_000 {
+                        text_preview(&entry.path)
+                    } else {
+                        None
+                    };
+                    div().flex().flex_col().gap_3()
+                        .child(div().flex().justify_center().child(match thumb {
+                            Some(t) => neo_image_thumbnail(PathBufSource(t), 110.)
+                                .into_any_element(),
+                            None => entry_icon(entry, 60., rgb(0xf5f5f7)),
+                        }))
+                        .child(div().text_center().text_size(px(14.))
+                            .font_weight(FontWeight::SEMIBOLD).text_color(on_surface())
+                            .child(if sel.is_none() { title.clone() } else { entry.name.clone() }))
+                        .child(div().text_center().text_size(px(12.))
+                            .text_color(on_variant()).child(subtitle))
+                        .children(preview_text.map(|text| {
+                            div().p_2().rounded(px(8.)).bg(surface())
+                                .border_1().border_color(outline())
+                                .text_size(px(11.)).text_color(on_variant())
+                                .child(text)
+                        }))
+                        .child(div().h(px(1.)).bg(rgba(0xd2d2d799)))
+                        .child(section_label("Informasi"))
+                        .child(info_row("Diubah", fmt_time(entry.modified)))
+                        .when(entry.mode != 0, |d| d.child(info_row(
+                            "Izin POSIX",
+                            format!("{} ({:04o})",
+                                fmt_perm(entry.mode, entry.is_dir), entry.mode & 0o7777),
+                        )))
+                        .child(info_row("Pemilik",
+                            format!("{0}:{0}", user_name())))
+                        .children(if entry.is_symlink {
+                            let target = std::fs::read_link(&entry.path)
+                                .map(|t| t.display().to_string())
+                                .unwrap_or_else(|_| "—".into());
+                            vec![info_row("Target", target)]
+                        } else {
+                            Vec::new()
+                        })
+                        .children(if entry.is_dir && sel.is_some() {
+                            vec![info_row("Isi", match self.props_size {
+                                Some((bytes, count)) =>
+                                    format!("{count} item • {}", fmt_size(bytes)),
+                                None => "Menghitung…".into(),
+                            })]
+                        } else {
+                            Vec::new()
+                        })
+                }))
+                .child(
+                    div().flex().flex_col().gap_2()
+                        .child(
+                            div().id("insp-terminal")
+                                .flex().items_center().justify_center().gap_2()
+                                .px_3().py_2().rounded(px(8.)).cursor_pointer()
+                                .bg(surface()).border_1().border_color(outline())
+                                .hover(|s| s.bg(container_high()))
+                                .child(icon(IconName::Terminal, 15., on_surface()))
+                                .child(div().text_size(px(12.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(on_surface()).child("Buka di Terminal"))
+                                .on_click(cx.listener(|this, _, _, _cx| {
+                                    let dir = this.selected_entry()
+                                        .filter(|e| e.is_dir).map(|e| e.path)
+                                        .unwrap_or_else(|| this.cwd.clone());
+                                    open_terminal(&dir);
+                                })),
+                        )
+                        .child(
+                            div().id("insp-copy-path")
+                                .flex().items_center().justify_center().gap_2()
+                                .px_3().py_2().rounded(px(8.)).cursor_pointer()
+                                .bg(surface()).border_1().border_color(outline())
+                                .hover(|s| s.bg(container_high()))
+                                .child(icon(IconName::Link, 15., on_surface()))
+                                .child(div().text_size(px(12.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(on_surface())
+                                    .child(if self.copied_feedback { "Tersalin" } else { "Salin Jalur" }))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let path = this.selected_entry()
+                                        .map(|e| e.path)
+                                        .unwrap_or_else(|| this.cwd.clone());
+                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                        path.display().to_string()));
+                                    this.status_msg =
+                                        Some(format!("Jalur {} disalin.", path.display()));
+                                    this.copied_feedback = true;
+                                    cx.notify();
+                                    cx.spawn(async move |this, cx| {
+                                        cx.background_spawn(async {
+                                            std::thread::sleep(
+                                                std::time::Duration::from_millis(1500));
+                                        }).await;
+                                        let _ = this.update(cx, |neo, cx| {
+                                            neo.copied_feedback = false;
+                                            cx.notify();
+                                        });
+                                    }).detach();
+                                })),
+                        ),
+                )
+                .child(
+                    div().flex().flex_col().gap_2().pt_2()
+                        .border_t_1().border_color(rgba(0xd2d2d799))
+                        .child(section_label("Tag"))
+                        .child(
+                            div().flex().flex_wrap().gap_1p5()
+                                .children(NeoTag::ALL.into_iter().map(|tag| {
+                                    let label = tag.label();
+                                    let target = sel.as_ref().map(|e| e.path.clone())
+                                        .unwrap_or_else(|| self.cwd.clone());
+                                    let active = self.tags.get(&target)
+                                        .map(|t| t == label).unwrap_or(false);
+                                    div().id(SharedString::from(format!("insp-tag-{label}")))
+                                        .cursor_pointer()
+                                        .child(neo_tag_chip(tag, active))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            if this.tags.get(&target)
+                                                .map(|t| t == label).unwrap_or(false) {
+                                                this.tags.remove(&target);
+                                            } else {
+                                                this.tags.insert(
+                                                    target.clone(), label.to_string());
+                                            }
+                                            save_tags(&this.tags);
+                                            cx.notify();
+                                        }))
+                                })),
+                        ),
+                ),
+        );
+
+    inspector.into_any_element()
+    }
+
+    fn render_footer(&self) -> AnyElement {
+    let total = self.visible.len();
+    let avail = self.disk.as_ref().map(|(_, _, _, a)| fmt_size(*a)).unwrap_or_else(|| "—".into());
+    // ----------------------------------------------------------- footer
+    let footer = div()
+        .flex_none().h(px(26.)).flex().items_center().justify_between().gap_2().px_3()
+        .bg(container_low()).border_t_1().border_color(rgba(0xd2d2d7cc))
+        .child(div().flex_none().text_size(px(11.)).text_color(on_variant()).child(
+            if let Some(msg) = &self.status_msg {
+                msg.clone()
+            } else if let Some(busy) = &self.busy {
+                busy.clone()
+            } else if !self.selected.is_empty() {
+                let bytes: u64 = self.entries.iter()
+                    .filter(|e| self.selected.contains(&e.path) && !e.is_dir)
+                    .map(|e| e.size).sum();
+                if bytes > 0 {
+                    format!("{} dipilih ({}) dari {total} item", self.selected.len(), fmt_size(bytes))
+                } else {
+                    format!("{} dipilih dari {total} item", self.selected.len())
+                }
+            } else {
+                format!("{total} item")
+            },
+        ))
+        .child(
+            div().flex_none().flex().items_center().gap_2()
+                .child(div().w(px(64.)).h(px(3.)).rounded_full().bg(container_high())
+                    .overflow_hidden()
+                    .child(div().h_full().rounded_full().bg(primary()).w(relative(
+                        self.disk.as_ref()
+                            .map(|(_, total_b, used_b, _)| {
+                                if *total_b > 0 { *used_b as f32 / *total_b as f32 } else { 0.0 }
+                            })
+                            .unwrap_or(0.0),
+                    ))))
+                .child(div().text_size(px(11.)).text_color(on_variant())
+                    .child(format!("{avail} tersedia"))),
+        );
+
+    footer.into_any_element()
+    }
+
+    fn render_tab_bar(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    // ---------------------------------------------------------- tab bar
+    let tab_labels: Vec<String> = self.tabs.iter().enumerate().map(|(ix, tab)| {
+        let cwd = if ix == self.active_tab { &self.cwd } else { &tab.cwd };
+        if cwd == &home_dir() {
+            user_name()
+        } else {
+            cwd.file_name().map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "/".into())
+        }
+    }).collect();
+    let tab_bar = div()
+        .flex_none().flex().items_center().gap_1().px_3().py_1p5()
+        .bg(rgba(0xececeeff)).border_b_1().border_color(rgba(0xd2d2d7cc))
+        .children(tab_labels.into_iter().enumerate().map(|(ix, label)| {
+            let active = ix == self.active_tab;
+            div().id(SharedString::from(format!("tab-{ix}")))
+                .flex().items_center().gap_1p5().px_2p5().py_1().rounded(px(6.))
+                .cursor_pointer()
+                .when(active, |d| d.bg(surface()).shadow_sm())
+                .when(!active, |d| d.hover(|s| s.bg(container_high())))
+                .child(icon(IconName::Folder, 14., if active { folder_blue() } else { on_variant() }))
+                .child(div().max_w(px(140.)).truncate().text_size(px(12.))
+                    .when(active, |d| d.font_weight(FontWeight::SEMIBOLD).text_color(on_surface()))
+                    .when(!active, |d| d.text_color(on_variant()))
+                    .child(label))
+                .when(self.tabs.len() > 1, |d| d.child(
+                    div().id(SharedString::from(format!("tab-x-{ix}")))
+                        .p_0p5().rounded(px(4.)).cursor_pointer()
+                        .hover(|s| s.bg(container_high()))
+                        .child(icon(IconName::X, 11., on_variant()))
+                        .on_click(cx.listener(move |this, _, _, cx| this.close_tab(ix, cx))),
+                ))
+                .on_click(cx.listener(move |this, _, _, cx| this.switch_tab(ix, cx)))
+        }))
+        .child(
+            div().id("tab-new").size(px(24.)).rounded(px(6.))
+                .flex().items_center().justify_center().cursor_pointer()
+                .hover(|s| s.bg(container_high()))
+                .child(icon(IconName::Plus, 15., on_variant()))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let path = this.cwd.clone();
+                    this.new_tab(path, cx);
+                })),
+        );
+
+    tab_bar.into_any_element()
+    }
+
+    fn overlay_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    let win_w = f32::from(window.bounds().size.width);
+    let win_h = f32::from(window.bounds().size.height);
+    let mut overlays: Vec<AnyElement> = Vec::new();
+    if let Some((pos, on_item)) = self.menu {
+        let has_sel = !self.selected.is_empty();
+        let sel_entry = self.selected_entry();
+        let sel_is_file = sel_entry.as_ref().map(|e| !e.is_dir).unwrap_or(false);
+        let sel_is_archive = sel_entry.as_ref()
+            .map(|e| !e.is_dir && is_archive(&e.path)).unwrap_or(false);
+        let can_paste = self.clipboard.is_some();
+        type MenuItem = (MenuAction, &'static str, IconName, &'static str, bool);
+        let mut items: Vec<MenuItem> = Vec::new();
+        let mut more: Vec<MenuItem> = Vec::new();
+        if on_item && has_sel {
+            items.push((MenuAction::Open, "Buka", IconName::FolderOpen, "Enter", false));
+            items.push((MenuAction::OpenNewTab, "Buka di Tab Baru", IconName::SquarePlus, "Ctrl+T", false));
+            items.push((MenuAction::Copy, "Salin", IconName::Copy, "Ctrl+C", false));
+            items.push((MenuAction::Cut, "Potong", IconName::Scissors, "Ctrl+X", false));
+            items.push((MenuAction::Paste, "Tempel", IconName::ClipboardPaste, "Ctrl+V", !can_paste));
+            items.push((MenuAction::Rename, "Ganti Nama", IconName::Pencil, "F2", false));
+            items.push((MenuAction::Trash, "Pindahkan ke Sampah", IconName::Trash, "Del", false));
+            if sel_is_file {
+                more.push((MenuAction::OpenWith, "Buka Dengan…", IconName::AppWindow, "", false));
+            }
+            if sel_is_archive {
+                more.push((MenuAction::Extract, "Ekstrak di Sini", IconName::PackageOpen, "", false));
+            }
+            more.push((MenuAction::AddBookmark, "Tambah Bookmark", IconName::Bookmark, "Ctrl+D", false));
+            more.push((MenuAction::OpenTerminal, "Buka di Terminal", IconName::Terminal, "", false));
+            more.push((MenuAction::CopyPath, "Salin Jalur", IconName::Link, "", false));
+            more.push((MenuAction::CompressZip, "Kompres ke ZIP", IconName::Archive, "", false));
+            more.push((MenuAction::CompressTarGz, "Kompres ke tar.gz", IconName::Archive, "", false));
+            more.push((MenuAction::Properties, "Properti", IconName::Info, "Alt+Enter", false));
+            more.push((MenuAction::DeleteForever, "Hapus Permanen", IconName::CircleX, "Shift+Del", false));
+        } else {
+            items.push((MenuAction::Paste, "Tempel", IconName::ClipboardPaste, "Ctrl+V", !can_paste));
+            items.push((MenuAction::NewFolder, "Folder Baru", IconName::FolderPlus, "Ctrl+Shift+N", false));
+            items.push((MenuAction::SelectAll, "Pilih Semua", IconName::SquareCheck, "Ctrl+A", false));
+            items.push((MenuAction::Refresh, "Muat Ulang", IconName::RefreshCw, "Ctrl+R", false));
+            more.push((MenuAction::OpenTerminal, "Buka di Terminal", IconName::Terminal, "", false));
+            more.push((MenuAction::CopyPath, "Salin Jalur Folder", IconName::Link, "", false));
+            more.push((MenuAction::AddBookmark, "Bookmark Folder Ini", IconName::Bookmark, "Ctrl+D", false));
+            more.push((MenuAction::Properties, "Properti Folder", IconName::Info, "Alt+Enter", false));
+        }
+        let row_h = 32.;
+        let menu_w = 244.;
+        let menu_h = (items.len() + 1) as f32 * row_h + 18.;
+        let sub_h = more.len() as f32 * row_h + 14.;
+        let x = f32::from(pos.x).min(win_w - menu_w - 8.).max(4.);
+        // flip above the click point when there is not enough room below
+        let click_y = f32::from(pos.y);
+        let y = if click_y + menu_h + 8. > win_h {
+            (click_y - menu_h).max(4.)
+        } else {
+            click_y
+        };
+        let sub_x = if x + menu_w + 4. + menu_w <= win_w - 4. {
+            x + menu_w + 4.
+        } else {
+            (x - menu_w - 4.).max(4.)
+        };
+        // submenu bottom aligns with main menu bottom, clamped on-screen
+        let sub_y = (y + menu_h - sub_h).clamp(4., (win_h - sub_h - 8.).max(4.));
+        let render_item = |cx: &mut Context<Self>, (action, label, ic, shortcut, disabled): MenuItem| {
+            let danger = action == MenuAction::DeleteForever;
+            div().id(SharedString::from(format!("menu-{label}")))
+                .flex().items_center().gap_2().px_2().py_1p5().rounded(px(6.))
+                .when(!disabled, |d| d.cursor_pointer().hover(|s| s.bg(primary_container())))
+                .child(icon(ic, 15., if danger { rgb(0xff3b30).into() } else if disabled { rgba(0x51515466).into() } else { on_variant() }))
+                .child(div().flex_1().text_size(px(13.))
+                    .text_color(if danger { rgb(0xff3b30).into() } else if disabled { rgba(0x51515466).into() } else { on_surface() })
+                    .child(label))
+                .child(div().text_size(px(11.)).text_color(on_variant()).child(shortcut))
+                .when(!disabled, |d| d.on_click(cx.listener(move |this, _, window, cx| {
+                    this.menu_sub_open = false;
+                    this.menu_action(action, window, cx);
+                })))
+        };
+        let sub_open = self.menu_sub_open;
+        overlays.push(
+            div().absolute().inset_0()
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    this.menu = None;
+                    this.menu_sub_open = false;
+                    cx.notify();
+                }))
+                .on_mouse_down(MouseButton::Right, cx.listener(|this, _, _, cx| {
+                    this.menu = None;
+                    this.menu_sub_open = false;
+                    cx.notify();
+                }))
+                .child(
+                    div().absolute().left(px(x)).top(px(y)).w(px(menu_w))
+                        .flex().flex_col().p_1p5().gap_0p5()
+                        .rounded(px(10.)).bg(surface())
+                        .border_1().border_color(outline()).shadow_lg()
+                        .children(items.into_iter().map(|item| render_item(cx, item)))
+                        .child(div().h(px(1.)).bg(rgba(0xd2d2d799)).my_0p5())
+                        .child(
+                            div().id("menu-more")
+                                .flex().items_center().gap_2().px_2().py_1p5().rounded(px(6.))
+                                .cursor_pointer()
+                                .when(sub_open, |d| d.bg(primary_container()))
+                                .hover(|s| s.bg(primary_container()))
+                                .child(icon(IconName::Ellipsis, 15., on_variant()))
+                                .child(div().flex_1().text_size(px(13.))
+                                    .text_color(on_surface()).child("Lainnya"))
+                                .child(icon(IconName::ChevronRight, 14., on_variant()))
+                                .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                                    if *hovered && !this.menu_sub_open {
+                                        this.menu_sub_open = true;
+                                        cx.notify();
+                                    }
+                                }))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.menu_sub_open = !this.menu_sub_open;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .when(sub_open, |d| d.child(
+                    div().absolute().left(px(sub_x)).top(px(sub_y)).w(px(menu_w))
+                        .flex().flex_col().p_1p5().gap_0p5()
+                        .rounded(px(10.)).bg(surface())
+                        .border_1().border_color(outline()).shadow_lg()
+                        .children(more.into_iter().map(|item| render_item(cx, item))),
+                ))
+                .into_any_element(),
+        );
+    }
+
+    overlays
+    }
+
+    fn overlay_dialogs(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    let mut overlays: Vec<AnyElement> = Vec::new();
+    if self.rename_target.is_some() {
+        overlays.push(
+            div().absolute().inset_0().flex().items_center().justify_center()
+                .bg(rgba(0x00000040))
+                .child(
+                    div().w(px(360.)).flex().flex_col().gap_3().p_4()
+                        .rounded(px(12.)).bg(surface()).shadow_lg()
+                        .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD)
+                            .text_color(on_surface()).child("Ganti Nama"))
+                        .child(Input::new(&self.rename_input))
+                        .child(
+                            div().flex().justify_end().gap_2()
+                                .child(
+                                    div().id("rename-cancel").px_3().py_1p5().rounded(px(6.))
+                                        .bg(sidebar_bg()).cursor_pointer().hover(|s| s.bg(container_high()))
+                                        .text_size(px(13.)).text_color(on_surface()).child("Batal")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.rename_target = None;
+                                            cx.notify();
+                                        })),
+                                )
+                                .child(
+                                    div().id("rename-ok").px_3().py_1p5().rounded(px(6.))
+                                        .bg(primary()).cursor_pointer().hover(|s| s.bg(rgb(0x004999)))
+                                        .text_size(px(13.)).font_weight(FontWeight::MEDIUM)
+                                        .text_color(rgb(0xffffff)).child("Simpan")
+                                        .on_click(cx.listener(|this, _, _, cx| this.commit_rename(cx))),
+                                ),
+                        ),
+                )
+                .into_any_element(),
+        );
+    }
+
+    if let Some(paths) = &self.confirm_delete {
+        let n = paths.len();
+        let first = paths.first()
+            .and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let paths = paths.clone();
+        overlays.push(
+            div().absolute().inset_0().flex().items_center().justify_center()
+                .bg(rgba(0x00000040))
+                .child(
+                    div().w(px(380.)).flex().flex_col().gap_3().p_4()
+                        .rounded(px(12.)).bg(surface()).shadow_lg()
+                        .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD)
+                            .text_color(on_surface()).child("Hapus Permanen?"))
+                        .child(div().text_size(px(13.)).text_color(on_variant()).child(format!(
+                            "{n} item ({first}) akan dihapus permanen dan tidak bisa dikembalikan."
+                        )))
+                        .child(
+                            div().flex().justify_end().gap_2()
+                                .child(
+                                    div().id("del-cancel").px_3().py_1p5().rounded(px(6.))
+                                        .bg(sidebar_bg()).cursor_pointer().hover(|s| s.bg(container_high()))
+                                        .text_size(px(13.)).text_color(on_surface()).child("Batal")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.confirm_delete = None;
+                                            cx.notify();
+                                        })),
+                                )
+                                .child(
+                                    div().id("del-ok").px_3().py_1p5().rounded(px(6.))
+                                        .bg(rgb(0xff3b30)).cursor_pointer().hover(|s| s.bg(rgb(0xd70015)))
+                                        .text_size(px(13.)).font_weight(FontWeight::MEDIUM)
+                                        .text_color(rgb(0xffffff)).child("Hapus Permanen")
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.do_delete_forever(paths.clone(), cx);
+                                        })),
+                                ),
+                        ),
+                )
+                .into_any_element(),
+        );
+    }
+
+    overlays
+    }
+
+    fn overlay_open_props(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    let mut overlays: Vec<AnyElement> = Vec::new();
+    if let Some((path, mime, apps)) = &self.open_with {
+        let path = path.clone();
+        let mime = mime.clone();
+        let apps = apps.clone();
+        let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        overlays.push(
+            div().absolute().inset_0().flex().items_center().justify_center()
+                .bg(rgba(0x00000040))
+                .child(
+                    div().w(px(400.)).max_h(px(520.)).flex().flex_col().gap_3().p_4()
+                        .rounded(px(12.)).bg(surface()).shadow_lg()
+                        .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD)
+                            .text_color(on_surface())
+                            .child(format!("Buka \"{file_name}\" Dengan")))
+                        .child(div().text_size(px(12.)).text_color(on_variant())
+                            .child(format!("Tipe: {mime}")))
+                        .child(
+                            div().id("open-with-list").flex_1().min_h_0().overflow_y_scroll()
+                                .flex().flex_col().gap_0p5()
+                                .when(apps.is_empty(), |d| d.child(
+                                    div().px_2().py_2().text_size(px(13.)).text_color(on_variant())
+                                        .child("Tidak ada aplikasi terdaftar untuk tipe ini."),
+                                ))
+                                .children(apps.into_iter().map(|app| {
+                                    let exec = app.exec.clone();
+                                    let desktop = app.desktop_file.clone();
+                                    let path = path.clone();
+                                    let mime = mime.clone();
+                                    div().id(SharedString::from(format!("app-{}", app.desktop_file)))
+                                        .flex().items_center().gap_2().px_2().py_2().rounded(px(6.))
+                                        .cursor_pointer().hover(|s| s.bg(primary_container()))
+                                        .child(icon(IconName::AppWindow, 18., primary()))
+                                        .child(div().flex_1().text_size(px(13.))
+                                            .text_color(on_surface()).child(app.name.clone()))
+                                        .when(app.is_default, |d| d.child(
+                                            div().px_1p5().py_0p5().rounded_full().bg(primary_container())
+                                                .text_size(px(11.)).text_color(primary())
+                                                .child("Default"),
+                                        ))
+                                        .when(!app.is_default, |d| {
+                                            let desktop = desktop.clone();
+                                            let mime = mime.clone();
+                                            d.child(
+                                                div().id(SharedString::from(format!("app-def-{}", app.desktop_file)))
+                                                    .px_1p5().py_0p5().rounded(px(4.)).cursor_pointer()
+                                                    .hover(|s| s.bg(container_high()))
+                                                    .text_size(px(11.)).text_color(on_variant())
+                                                    .child("Jadikan default")
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        let _ = std::process::Command::new("xdg-mime")
+                                                            .args(["default", &desktop, &mime])
+                                                            .status();
+                                                        this.status_msg = Some(format!(
+                                                            "Aplikasi default {mime} diubah"));
+                                                        this.open_with = None;
+                                                        cx.notify();
+                                                    })),
+                                            )
+                                        })
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            launch_app(&exec, &path);
+                                            this.open_with = None;
+                                            cx.notify();
+                                        }))
+                                })),
+                        )
+                        .child(
+                            div().flex().justify_end()
+                                .child(
+                                    div().id("ow-cancel").px_3().py_1p5().rounded(px(6.))
+                                        .bg(sidebar_bg()).cursor_pointer().hover(|s| s.bg(container_high()))
+                                        .text_size(px(13.)).text_color(on_surface()).child("Batal")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.open_with = None;
+                                            cx.notify();
+                                        })),
+                                ),
+                        ),
+                )
+                .into_any_element(),
+        );
+    }
+
+    if let Some(path) = &self.properties {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let path = path.clone();
+        let md = std::fs::metadata(&path).ok();
+        let is_dir = path.is_dir();
+        let mode = md.as_ref().map(|m| m.mode()).unwrap_or(0);
+        let size_text = if is_dir {
+            match self.props_size {
+                Some((bytes, count)) => format!("{} ({count} item)", fmt_size(bytes)),
+                None => "Menghitung…".into(),
+            }
+        } else {
+            md.as_ref().map(|m| fmt_size(m.len())).unwrap_or_else(|| "—".into())
+        };
+        let modified = md.as_ref().and_then(|m| m.modified().ok())
+            .map(|t| fmt_time(Some(t))).unwrap_or_else(|| "—".into());
+        let created = md.as_ref().and_then(|m| m.created().ok())
+            .map(|t| fmt_time(Some(t))).unwrap_or_else(|| "—".into());
+        let name = if path == home_dir() {
+            user_name()
+        } else {
+            path.file_name().map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.display().to_string())
+        };
+        let perm_rows: Vec<(&'static str, u32)> = vec![
+            ("Pemilik", 0o700), ("Grup", 0o070), ("Lainnya", 0o007),
+        ];
+        overlays.push(
+            div().absolute().inset_0().flex().items_center().justify_center()
+                .bg(rgba(0x00000040))
+                .child(
+                    div().w(px(420.)).flex().flex_col().gap_3().p_4()
+                        .rounded(px(12.)).bg(surface()).shadow_lg()
+                        .child(
+                            div().flex().items_center().gap_3()
+                                .child(match self.thumbs.get(&path) {
+                                    Some(t) => img(t.clone()).w(px(56.)).h(px(44.))
+                                        .rounded(px(6.)).object_fit(ObjectFit::Contain)
+                                        .into_any_element(),
+                                    None => icon(
+                                        if is_dir { IconName::Folder } else { IconName::File },
+                                        40.,
+                                        if is_dir { folder_blue() } else { on_variant() },
+                                    ).into_any_element(),
+                                })
+                                .child(
+                                    div().flex_1().min_w_0().flex().flex_col().gap_0p5()
+                                        .child(div().truncate().text_size(px(15.))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(on_surface()).child(name))
+                                        .child(div().truncate().text_size(px(12.))
+                                            .text_color(on_variant())
+                                            .child(path.display().to_string())),
+                                ),
+                        )
+                        .child(
+                            div().flex().flex_col().gap_2()
+                                .child(info_row("Jenis", if is_dir { "Folder".into() } else { mime_of(&path) }))
+                                .child(info_row("Ukuran", size_text))
+                                .child(info_row("Diubah", modified))
+                                .child(info_row("Dibuat", created))
+                                .child(info_row("Pemilik", format!("{0}:{0}", user_name())))
+                                .child(info_row("Izin POSIX", fmt_perm(mode, is_dir))),
+                        )
+                        .child(
+                            div().flex().flex_col().gap_1p5().pt_2()
+                                .border_t_1().border_color(rgba(0xd2d2d799))
+                                .child(section_label("Izin Akses"))
+                                .children(perm_rows.into_iter().map(|(label, mask)| {
+                                    let shift = match mask { 0o700 => 6, 0o070 => 3, _ => 0 };
+                                    div().flex().items_center().gap_2()
+                                        .child(div().w(px(70.)).text_size(px(13.))
+                                            .text_color(on_surface()).child(label))
+                                        .children([("Baca", 4u32), ("Tulis", 2), ("Eksekusi", 1)].into_iter().map(|(plabel, bit)| {
+                                            let flag = bit << shift;
+                                            let on = mode & flag != 0;
+                                            let path = path.clone();
+                                            div().id(SharedString::from(format!("perm-{label}-{plabel}")))
+                                                .flex().items_center().gap_1p5().px_2().py_1()
+                                                .rounded(px(6.)).cursor_pointer()
+                                                .when(on, |d| d.bg(primary_container()))
+                                                .when(!on, |d| d.bg(sidebar_bg()))
+                                                .hover(|s| s.bg(container_high()))
+                                                .child(icon(
+                                                    if on { IconName::SquareCheck } else { IconName::Square },
+                                                    14.,
+                                                    if on { primary() } else { on_variant() },
+                                                ))
+                                                .child(div().text_size(px(12.))
+                                                    .text_color(on_surface()).child(plabel))
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    let new_mode = if on { mode & !flag } else { mode | flag };
+                                                    let _ = std::fs::set_permissions(
+                                                        &path,
+                                                        std::fs::Permissions::from_mode(new_mode & 0o7777),
+                                                    );
+                                                    this.reload();
+                                                    cx.notify();
+                                                }))
+                                        }))
+                                })),
+                        )
+                        .child(
+                            div().flex().justify_end().gap_2()
+                                .child(
+                                    div().id("props-copy").px_3().py_1p5().rounded(px(6.))
+                                        .bg(sidebar_bg()).cursor_pointer().hover(|s| s.bg(container_high()))
+                                        .text_size(px(13.)).text_color(on_surface()).child("Salin Jalur")
+                                        .on_click(cx.listener({
+                                            let path = path.clone();
+                                            move |this, _, _, cx| {
+                                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                                    path.display().to_string()));
+                                                this.status_msg = Some("Jalur disalin.".into());
+                                                cx.notify();
+                                            }
+                                        })),
+                                )
+                                .child(
+                                    div().id("props-close").px_3().py_1p5().rounded(px(6.))
+                                        .bg(primary()).cursor_pointer().hover(|s| s.bg(rgb(0x004999)))
+                                        .text_size(px(13.)).font_weight(FontWeight::MEDIUM)
+                                        .text_color(rgb(0xffffff)).child("Tutup")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.properties = None;
+                                            cx.notify();
+                                        })),
+                                ),
+                        ),
+                )
+                .into_any_element(),
+        );
+    }
+
+
+    overlays
+    }
+
+    fn overlay_sort_job(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    let mut overlays: Vec<AnyElement> = Vec::new();
+    if self.sort_menu_open {
+        overlays.push(
+            div().absolute().inset_0()
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    this.sort_menu_open = false;
+                    cx.notify();
+                }))
+                .child(
+                    div().absolute().right(px(260.)).top(px(96.)).w(px(230.))
+                        .flex().flex_col().p_1p5().gap_0p5()
+                        .rounded(px(10.)).bg(surface())
+                        .border_1().border_color(outline()).shadow_lg()
+                        .child(section_label("Urutkan menurut"))
+                        .children([SortMode::Name, SortMode::Date, SortMode::Size, SortMode::Kind]
+                            .into_iter().map(|mode| {
+                                let active = self.sort == mode;
+                                div().id(SharedString::from(format!("sort-{}", mode.label())))
+                                    .flex().items_center().gap_2().px_2().py_1p5().rounded(px(6.))
+                                    .cursor_pointer().hover(|s| s.bg(primary_container()))
+                                    .child(icon(
+                                        if active { IconName::Check } else { IconName::Minus },
+                                        14.,
+                                        if active { primary() } else { rgba(0x00000000).into() },
+                                    ))
+                                    .child(div().flex_1().text_size(px(13.))
+                                        .text_color(on_surface()).child(mode.label()))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if this.sort == mode {
+                                            this.sort_desc = !this.sort_desc;
+                                        } else {
+                                            this.sort = mode;
+                                            this.sort_desc = mode == SortMode::Date || mode == SortMode::Size;
+                                        }
+                                        this.sort_menu_open = false;
+                                        this.refresh_visible();
+                                        cx.notify();
+                                    }))
+                            }))
+                        .child(div().h(px(1.)).bg(rgba(0xd2d2d799)).my_1())
+                        .child(
+                            div().id("sort-desc").flex().items_center().gap_2().px_2().py_1p5()
+                                .rounded(px(6.)).cursor_pointer().hover(|s| s.bg(primary_container()))
+                                .child(icon(
+                                    if self.sort_desc { IconName::SquareCheck } else { IconName::Square },
+                                    14., if self.sort_desc { primary() } else { on_variant() }))
+                                .child(div().text_size(px(13.)).text_color(on_surface())
+                                    .child("Urutan menurun"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.sort_desc = !this.sort_desc;
+                                    this.refresh_visible();
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            div().id("sort-folders").flex().items_center().gap_2().px_2().py_1p5()
+                                .rounded(px(6.)).cursor_pointer().hover(|s| s.bg(primary_container()))
+                                .child(icon(
+                                    if self.folders_first { IconName::SquareCheck } else { IconName::Square },
+                                    14., if self.folders_first { primary() } else { on_variant() }))
+                                .child(div().text_size(px(13.)).text_color(on_surface())
+                                    .child("Folder di atas"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.folders_first = !this.folders_first;
+                                    this.refresh_visible();
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .into_any_element(),
+        );
+    }
+
+
+    if let Some(job) = &self.job {
+        let done = job.done.load(Ordering::Relaxed);
+        let total = job.total.load(Ordering::Relaxed);
+        let frac = if total > 0 { (done as f32 / total as f32).min(1.0) } else { 0.0 };
+        let label = job.label.lock().map(|l| l.clone()).unwrap_or_default();
+        let detail = if job.bytes {
+            format!("{} / {} · {:.0}%", fmt_size(done), fmt_size(total), frac * 100.0)
+        } else {
+            format!("{done} / {total} · {:.0}%", frac * 100.0)
+        };
+        let job = job.clone();
+        overlays.push(
+            div().absolute().right(px(16.)).bottom(px(44.)).w(px(320.))
+                .flex().flex_col().gap_2().p_3()
+                .rounded(px(12.)).bg(surface())
+                .border_1().border_color(outline()).shadow_lg()
+                .child(
+                    div().flex().items_center().gap_2()
+                        .child(icon(IconName::Loader, 16., primary()))
+                        .child(div().flex_1().min_w_0().truncate().text_size(px(13.))
+                            .font_weight(FontWeight::MEDIUM).text_color(on_surface())
+                            .child(label))
+                        .child(
+                            div().id("job-cancel").px_2().py_1().rounded(px(6.))
+                                .bg(sidebar_bg()).cursor_pointer().hover(|s| s.bg(container_high()))
+                                .text_size(px(12.)).text_color(rgb(0xd70015)).child("Batal")
+                                .on_click(move |_, _, _| {
+                                    job.cancel.store(true, Ordering::Relaxed);
+                                }),
+                        ),
+                )
+                .child(
+                    div().w_full().h(px(6.)).rounded_full().bg(container_high())
+                        .child(div().h_full().rounded_full().bg(primary())
+                            .w(relative(frac))),
+                )
+                .child(div().text_size(px(12.)).text_color(on_variant()).child(detail))
+                .into_any_element(),
+        );
+    }
+
+    overlays
+    }
+
+    fn render_overlays(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let mut overlays = self.overlay_menu(window, cx);
+        overlays.extend(self.overlay_dialogs(window, cx));
+        overlays.extend(self.overlay_open_props(window, cx));
+        overlays.extend(self.overlay_sort_job(window, cx));
+        overlays
+    }
+
+
 }
+
 
 // ---------------------------------------------------------------- pieces
 fn icon(name: IconName, px_size: f32, color: Hsla) -> Div {
@@ -2282,1236 +3530,14 @@ impl Render for Neo {
             self.rebuild_grid_sizes();
         }
 
-        let home = home_dir();
-        let can_back = self.history_ix > 0;
-        let can_fwd = self.history_ix + 1 < self.history.len();
-        let title = if let Some(tag) = &self.tag_filter {
-            format!("Tag: {tag}")
-        } else if self.recent_mode {
-            "Terbaru".into()
-        } else if self.cwd == home {
-            user_name()
-        } else {
-            self.cwd.file_name().map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "/".into())
-        };
-        let total = self.visible.len();
-        let avail = self.disk.as_ref().map(|(_, _, _, a)| fmt_size(*a)).unwrap_or_else(|| "—".into());
 
-        // ---------------------------------------------------------- sidebar
-        let favorites: Vec<(String, IconName, PathBuf)> = [
-            (user_name(), IconName::House, home.clone()),
-            ("Terbaru".into(), IconName::Clock, home.join(".local/share/recently-used.xbel")),
-            ("Desktop".into(), IconName::Monitor, home.join("Desktop")),
-            ("Dokumen".into(), IconName::FileText, home.join("Documents")),
-            ("Unduhan".into(), IconName::CircleArrowDown, home.join("Downloads")),
-            ("Proyek".into(), IconName::Code, home.join("Projects")),
-            ("Tempat Sampah".into(), IconName::Trash, home.join(".local/share/Trash/files")),
-        ].into_iter().filter(|(label, _, p)| label == "Terbaru" || p.is_dir()).collect();
-
-        let locations: Vec<(String, IconName, PathBuf, bool)> = self.mounts.iter()
-            .map(|m| {
-                let ic = if m.removable { IconName::Usb } else { IconName::HardDrive };
-                (m.label.clone(), ic, m.path.clone(), m.removable)
-            })
-            .collect();
-
-        let sidebar = div()
-            .flex_none().w(px(240.)).h_full()
-            .flex().flex_col().gap_4().px_3().pt_4().pb_3()
-            .bg(sidebar_bg()).border_r_1().border_color(rgba(0xd2d2d7cc))
-            .child(
-                div().id("sidebar-scroll").flex_1().min_h_0().overflow_y_scroll()
-                    .flex().flex_col().gap_3()
-                    .child(
-                        div().flex().flex_col().gap_0p5()
-                            .child(section_label("Favorit"))
-                            .children(favorites.into_iter().map(|(label, ic, path)| {
-                                let active = self.cwd == path;
-                                let color = if label == "Tempat Sampah" { on_variant() } else { primary() };
-                                let target = path.clone();
-                                let drop_target = path.clone();
-                                let drop_target2 = path.clone();
-                                let is_recent = label == "Terbaru";
-                                sidebar_item(format!("fav-{label}"), ic, label, if is_recent { self.recent_mode } else { active }, color)
-                                    .drag_over::<DraggedFiles>(|style, _, _, _| style.bg(primary_container()))
-                                    .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(primary_container()))
-                                    .on_drop(cx.listener(move |this, drag: &DraggedFiles, _, cx| {
-                                        let paths: Vec<PathBuf> = drag.0.iter().map(|(p, _)| p.clone()).collect();
-                                        this.drop_into(drop_target.clone(), paths, false, cx);
-                                    }))
-                                    .on_drop(cx.listener(move |this, ext: &ExternalPaths, _, cx| {
-                                        this.drop_into(drop_target2.clone(), ext.paths().to_vec(), true, cx);
-                                    }))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        if is_recent {
-                                            this.recent_mode = true;
-                                            this.query.clear();
-                                            this.reload();
-                                            cx.notify();
-                                        } else {
-                                            this.navigate(target.clone(), cx)
-                                        }
-                                    }))
-                            })),
-                    )
-                    .child(
-                        div().flex().flex_col().gap_0p5()
-                            .child(section_label("Lokasi"))
-                            .children(locations.into_iter().map(|(label, ic, path, removable)| {
-                                let active = self.cwd == path;
-                                let target = path.clone();
-                                let drop_target = path.clone();
-                                let drop_target2 = path.clone();
-                                let eject_path = path.clone();
-                                sidebar_item(format!("loc-{label}"), ic, label, active, on_variant())
-                                    .drag_over::<DraggedFiles>(|style, _, _, _| style.bg(primary_container()))
-                                    .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(primary_container()))
-                                    .on_drop(cx.listener(move |this, drag: &DraggedFiles, _, cx| {
-                                        let paths: Vec<PathBuf> = drag.0.iter().map(|(p, _)| p.clone()).collect();
-                                        this.drop_into(drop_target.clone(), paths, false, cx);
-                                    }))
-                                    .on_drop(cx.listener(move |this, ext: &ExternalPaths, _, cx| {
-                                        this.drop_into(drop_target2.clone(), ext.paths().to_vec(), true, cx);
-                                    }))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.navigate(target.clone(), cx)
-                                    }))
-                                    .when(removable, |d| d.child(
-                                        div().id(SharedString::from(format!("eject-{}", eject_path.display())))
-                                            .ml_auto().p_0p5().rounded(px(4.)).cursor_pointer()
-                                            .hover(|s| s.bg(container_high()))
-                                            .child(icon(IconName::Eject, 13., on_variant()))
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                let out = std::process::Command::new("gio")
-                                                    .args(["mount", "-u"])
-                                                    .arg(&eject_path)
-                                                    .output();
-                                                this.status_msg = Some(match out {
-                                                    Ok(o) if o.status.success() =>
-                                                        format!("{} dikeluarkan", eject_path.display()),
-                                                    Ok(o) => format!("Gagal mengeluarkan: {}",
-                                                        String::from_utf8_lossy(&o.stderr).trim()),
-                                                    Err(e) => format!("Gagal mengeluarkan: {e}"),
-                                                });
-                                                this.mounts = list_mounts();
-                                                cx.notify();
-                                            })),
-                                    ))
-                            })),
-                    )
-                    .child(
-                        div().flex().flex_col().gap_0p5()
-                            .child(section_label("Bookmark"))
-                            .children(self.bookmarks.clone().into_iter()
-                                .filter(|path| !self.mounts.iter().any(|m| &m.path == path))
-                                .map(|path| {
-                                let label = path.file_name()
-                                    .map(|n| n.to_string_lossy().into_owned())
-                                    .unwrap_or_else(|| path.display().to_string());
-                                let active = self.cwd == path;
-                                let target = path.clone();
-                                let drop_target = path.clone();
-                                let drop_target2 = path.clone();
-                                let remove_path = path.clone();
-                                sidebar_item(format!("bm-{}", path.display()), IconName::Bookmark, label, active, primary())
-                                    .drag_over::<DraggedFiles>(|style, _, _, _| style.bg(primary_container()))
-                                    .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(primary_container()))
-                                    .on_drop(cx.listener(move |this, drag: &DraggedFiles, _, cx| {
-                                        let paths: Vec<PathBuf> = drag.0.iter().map(|(p, _)| p.clone()).collect();
-                                        this.drop_into(drop_target.clone(), paths, false, cx);
-                                    }))
-                                    .on_drop(cx.listener(move |this, ext: &ExternalPaths, _, cx| {
-                                        this.drop_into(drop_target2.clone(), ext.paths().to_vec(), true, cx);
-                                    }))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.navigate(target.clone(), cx)
-                                    }))
-                                    .child(
-                                        div().id(SharedString::from(format!("bm-x-{}", remove_path.display())))
-                                            .ml_auto().p_0p5().rounded(px(4.)).cursor_pointer()
-                                            .hover(|s| s.bg(container_high()))
-                                            .child(icon(IconName::X, 12., on_variant()))
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.remove_bookmark(&remove_path.clone(), cx);
-                                            })),
-                                    )
-                            }))
-                            .when(self.bookmarks.iter().all(|path| self.mounts.iter().any(|m| &m.path == path)), |d| d.child(
-                                div().px_2().py_1().text_size(px(12.)).text_color(on_variant())
-                                    .child("Ctrl+D untuk menambah"),
-                            )),
-                    )
-                    .child(
-                        div().flex().flex_col().gap_0p5()
-                            .child(section_label("Tag"))
-                            .children(NeoTag::ALL.into_iter().map(|tag| {
-                                let label = tag.label();
-                                let active = self.tag_filter.as_deref() == Some(label);
-                                div().id(SharedString::from(format!("tag-{label}")))
-                                    .flex().items_center().gap_2p5().px_2().py_1().rounded(px(6.))
-                                    .cursor_pointer()
-                                    .when(active, |d| d.bg(container_high()))
-                                    .hover(|s| s.bg(rgba(0xe2e2e699)))
-                                    .child(div().size(px(10.)).rounded_full().bg(tag.dot_color()))
-                                    .child(div().text_size(px(13.))
-                                        .text_color(if active { on_surface() } else { on_variant() })
-                                        .when(active, |d| d.font_weight(FontWeight::SEMIBOLD))
-                                        .child(label))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.tag_filter = Some(label.to_string());
-                                        this.recent_mode = false;
-                                        this.query.clear();
-                                        this.reload();
-                                        cx.notify();
-                                    }))
-                            })),
-                    )
-            );
-
-        // ---------------------------------------------------------- toolbar
-        let mut crumbs: Vec<(String, PathBuf)> = Vec::new();
-        {
-            let mut acc = PathBuf::from("/");
-            for comp in self.cwd.components().skip(1) {
-                acc.push(comp);
-                crumbs.push((comp.as_os_str().to_string_lossy().into_owned(), acc.clone()));
-            }
-        }
-        let divider = || div().w(px(1.)).h(px(16.)).bg(outline()).flex_none();
-        let tool_btn = |id: &'static str, ic: IconName, active: bool| {
-            div().id(id).size(px(28.)).rounded(px(6.))
-                .flex().items_center().justify_center().cursor_pointer()
-                .when(active, |d| d.bg(primary_container()))
-                .hover(|s| s.bg(container_low()))
-                .child(icon(ic, 17., if active { primary() } else { on_variant() }))
-        };
-        let seg = |id: &'static str, ic: IconName, label: &'static str, active: bool| {
-            div().id(id)
-                .flex().items_center().gap_1p5().px_2p5().py_1().rounded(px(6.))
-                .cursor_pointer()
-                .when(active, |d| d.bg(surface()).shadow_sm())
-                .when(!active, |d| d.hover(|s| s.bg(container_high())))
-                .child(icon(ic, 15., if active { on_surface() } else { on_variant() }))
-                .child(div().text_size(px(12.))
-                    .text_color(if active { on_surface() } else { on_variant() })
-                    .child(label))
-        };
-
-        let breadcrumb: AnyElement = if self.editing_path {
-            div().flex_1().min_w_0().child(Input::new(&self.path_input)).into_any_element()
-        } else if self.recent_mode {
-            div().flex_1().min_w_0().flex().items_center().gap_2().px_2()
-                .child(icon(IconName::Clock, 15., on_variant()))
-                .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD)
-                    .text_color(on_surface()).child("Terbaru"))
-                .into_any_element()
-        } else if let Some(tag) = &self.tag_filter {
-            div().flex_1().min_w_0().flex().items_center().gap_2().px_2()
-                .child(icon(IconName::Tag, 15., on_variant()))
-                .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD)
-                    .text_color(on_surface()).child(format!("Tag: {tag}")))
-                .into_any_element()
-        } else {
-            div().id("breadcrumb")
-                .flex_1().min_w_0().flex().items_center().gap_1().px_2().py_1()
-                .rounded(px(6.)).overflow_hidden().cursor_text()
-                .hover(|s| s.bg(container_low()))
-                .child(icon(IconName::House, 14., on_variant()))
-                .children(crumbs.into_iter().enumerate().map(|(i, (label, path))| {
-                    let last = path == self.cwd;
-                    div().flex().items_center().gap_1()
-                        .when(i > 0, |d| d.child(icon(IconName::ChevronRight, 12., on_variant())))
-                        .child(
-                            div().id(SharedString::from(format!("crumb-{i}")))
-                                .px_1p5().py_0p5().rounded(px(4.)).cursor_pointer()
-                                .hover(|s| s.bg(container_high()))
-                                .text_size(px(13.))
-                                .when(last, |d| d.font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(on_surface()))
-                                .when(!last, |d| d.text_color(on_variant()))
-                                .child(label)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.navigate(path.clone(), cx);
-                                })),
-                        )
-                }))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.editing_path = true;
-                    let cwd = this.cwd.display().to_string();
-                    this.path_input.update(cx, |state, cx| {
-                        state.set_value(cwd, window, cx);
-                        state.focus(window, cx);
-                    });
-                    cx.notify();
-                }))
-                .into_any_element()
-        };
-
-        let toolbar = div()
-            .flex_none().flex().items_center().gap_2().px_3().py_2()
-            .bg(surface()).border_b_1().border_color(rgba(0xd2d2d7cc))
-            .child(
-                div().id("nav-back").size(px(28.)).rounded(px(6.))
-                    .flex().items_center().justify_center()
-                    .when(can_back, |d| d.cursor_pointer().hover(|s| s.bg(container_low())))
-                    .child(icon(IconName::ChevronLeft, 18.,
-                        if can_back { on_surface() } else { rgba(0x51515455).into() }))
-                    .on_click(cx.listener(|this, _, _, cx| this.go_history(-1, cx))),
-            )
-            .child(
-                div().id("nav-fwd").size(px(28.)).rounded(px(6.))
-                    .flex().items_center().justify_center()
-                    .when(can_fwd, |d| d.cursor_pointer().hover(|s| s.bg(container_low())))
-                    .child(icon(IconName::ChevronRight, 18.,
-                        if can_fwd { on_surface() } else { rgba(0x51515455).into() }))
-                    .on_click(cx.listener(|this, _, _, cx| this.go_history(1, cx))),
-            )
-            .child(breadcrumb)
-            .child(divider())
-            .child(
-                div().flex().items_center().gap_0p5().p_0p5().rounded(px(8.))
-                    .bg(container_high())
-                    .child(seg("view-grid", IconName::LayoutGrid, "Ikon", self.view == ViewMode::Grid)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.view = ViewMode::Grid; cx.notify();
-                        })))
-                    .child(seg("view-list", IconName::List, "Daftar", self.view == ViewMode::List)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.view = ViewMode::List; cx.notify();
-                        }))),
-            )
-            .child(
-                div().id("sort-btn")
-                    .flex().items_center().gap_1p5().px_2p5().py_1p5().rounded(px(6.))
-                    .cursor_pointer().hover(|s| s.bg(container_low()))
-                    .border_1().border_color(outline())
-                    .child(icon(IconName::ArrowUpDown, 14., on_variant()))
-                    .child(div().text_size(px(12.)).text_color(on_surface())
-                        .child(self.sort.label()))
-                    .child(icon(
-                        if self.sort_desc { IconName::ArrowDown } else { IconName::ArrowUp },
-                        12., on_variant()))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.sort_menu_open = !this.sort_menu_open;
-                        cx.notify();
-                    })),
-            )
-            .child(divider())
-            .child(tool_btn("new-folder", IconName::FolderPlus, false)
-                .on_click(cx.listener(|this, _, _, cx| this.new_folder(cx))))
-            .child(tool_btn("toggle-hidden",
-                    if self.show_hidden { IconName::Eye } else { IconName::EyeOff },
-                    self.show_hidden)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.show_hidden = !this.show_hidden;
-                    this.refresh_visible();
-                    cx.notify();
-                })))
-            .child(tool_btn("toggle-inspector", IconName::PanelRight, self.show_inspector)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.show_inspector = !this.show_inspector;
-                    cx.notify();
-                })))
-            .child(tool_btn("new-tab", IconName::SquarePlus, false)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    let path = this.cwd.clone();
-                    this.new_tab(path, cx);
-                })))
-            .child(divider())
-            .child(
-                div().w(px(230.)).flex_none().flex().items_center().gap_1()
-                    .px_2().py_0p5().rounded(px(8.)).bg(surface())
-                    .border_1().border_color(outline())
-                    .child(icon(IconName::Search, 15., on_variant()))
-                    .child(div().flex_1().min_w_0().child(Input::new(&self.search)))
-                    .child(
-                        div().id("recursive-toggle").size(px(24.)).rounded(px(5.))
-                            .flex().items_center().justify_center().cursor_pointer()
-                            .when(self.recursive, |d| d.bg(primary_container()))
-                            .hover(|s| s.bg(sidebar_bg()))
-                            .child(icon(IconName::FolderSearch, 15.,
-                                if self.recursive { primary() } else { on_variant() }))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.recursive = !this.recursive;
-                                this.status_msg = Some(if this.recursive {
-                                    "Cari di subfolder aktif".into()
-                                } else {
-                                    "Pencarian hanya folder ini".into()
-                                });
-                                this.on_query_changed(cx);
-                            })),
-                    ),
-            );
-
-        // ------------------------------------------------------------- body
-        let body: AnyElement = if let Some(err) = &self.error {
-            div().flex_1().flex().items_center().justify_center().p_6()
-                .text_size(px(13.)).text_color(on_variant()).child(err.clone())
-                .into_any_element()
-        } else if self.visible.is_empty() {
-            div().flex_1().flex().items_center().justify_center().p_6()
-                .text_size(px(13.)).text_color(on_variant())
-                .child(if self.query.is_empty() {
-                    "Folder kosong".to_string()
-                } else {
-                    format!("Tidak ada hasil untuk \"{}\"", self.query)
-                })
-                .into_any_element()
-        } else if self.view == ViewMode::Grid {
-            let cols = self.grid_cols.max(1);
-            v_virtual_list(
-                cx.entity(), "grid", self.grid_sizes.clone(),
-                move |this, range, _window, cx| {
-                    range.map(|row| {
-                        let start = row * cols;
-                        let end = (start + cols).min(this.visible.len());
-                        div().w_full().h(px(136.)).px_4()
-                            .flex().items_start().gap_2()
-                            .children((start..end).map(|vi| {
-                                let entry = this.entries[this.visible[vi]].clone();
-                                this.entry_tile(&entry, tile_w, cx)
-                            }))
-                    }).collect()
-                },
-            )
-            .track_scroll(&self.grid_scroll)
-            .flex_1().min_h_0().pt_4().pb_6()
-            .into_any_element()
-        } else {
-            div().flex_1().min_h_0().flex().flex_col()
-                .child(
-                    div().flex_none().flex().items_center().gap_2().px_3().py_2()
-                        .border_b_1().border_color(rgba(0xd2d2d7cc))
-                        .child(div().w(px(21.)).flex_none())
-                        .child(div().flex_1().min_w_0().text_size(px(11.))
-                            .font_weight(FontWeight::SEMIBOLD).text_color(on_variant())
-                            .child("Nama"))
-                        .child(div().flex_none().w(px(150.)).text_size(px(11.))
-                            .font_weight(FontWeight::SEMIBOLD).text_color(on_variant())
-                            .child("Tanggal Diubah"))
-                        .child(div().flex_none().w(px(90.)).text_right().text_size(px(11.))
-                            .font_weight(FontWeight::SEMIBOLD).text_color(on_variant())
-                            .child("Ukuran"))
-                        .child(div().flex_none().w(px(110.)).text_size(px(11.))
-                            .font_weight(FontWeight::SEMIBOLD).text_color(on_variant())
-                            .child("Izin"))
-                        .child(div().flex_none().w(px(130.)).text_size(px(11.))
-                            .font_weight(FontWeight::SEMIBOLD).text_color(on_variant())
-                            .child("Jenis")),
-                )
-                .child(
-                    v_virtual_list(
-                        cx.entity(), "list", self.item_sizes.clone(),
-                        |this, range, _window, cx| {
-                            range.map(|vi| {
-                                let entry = this.entries[this.visible[vi]].clone();
-                                this.entry_row(&entry, cx)
-                            }).collect()
-                        },
-                    )
-                    .track_scroll(&self.scroll)
-                    .flex_1().min_h_0(),
-                )
-                .into_any_element()
-        };
-
-        // -------------------------------------------------------- inspector
-        let sel = self.selected_entry();
-        if let Some(entry) = &sel {
-            if entry.is_dir && self.props_size_for.as_ref() != Some(&entry.path) {
-                self.props_size_for = Some(entry.path.clone());
-                self.props_size = None;
-                let path = entry.path.clone();
-                cx.spawn(async move |this, cx| {
-                    let size = cx.background_spawn(async move { dir_size(&path) }).await;
-                    let _ = this.update(cx, |neo, cx| {
-                        neo.props_size = Some(size);
-                        cx.notify();
-                    });
-                }).detach();
-            }
-        }
-        let shown = sel.clone().or_else(|| entry_of(self.cwd.clone()));
-        let inspector = div()
-            .flex_none().w(px(240.)).h_full()
-            .bg(container_low()).border_l_1().border_color(rgba(0xd2d2d7cc))
-            .child(
-                div().id("inspector-scroll").size_full().overflow_y_scroll()
-                    .flex().flex_col().gap_3().p_4()
-                    .children(shown.as_ref().map(|entry| {
-                        let thumb = self.thumbs.get(&entry.path).cloned();
-                        let subtitle = if entry.is_dir {
-                            match self.props_size {
-                                Some((_, count))
-                                    if sel.is_some()
-                                        && self.props_size_for.as_ref() == Some(&entry.path) =>
-                                    format!("Folder • {count} item"),
-                                _ if sel.is_none() => format!("Folder • {total} item"),
-                                _ => "Folder".to_string(),
-                            }
-                        } else {
-                            format!("{} • {}", entry.kind, fmt_size(entry.size))
-                        };
-                        let preview_text = if !entry.is_dir && entry.size < 2_000_000 {
-                            text_preview(&entry.path)
-                        } else {
-                            None
-                        };
-                        div().flex().flex_col().gap_3()
-                            .child(div().flex().justify_center().child(match thumb {
-                                Some(t) => neo_image_thumbnail(PathBufSource(t), 110.)
-                                    .into_any_element(),
-                                None => entry_icon(entry, 60., rgb(0xf5f5f7)),
-                            }))
-                            .child(div().text_center().text_size(px(14.))
-                                .font_weight(FontWeight::SEMIBOLD).text_color(on_surface())
-                                .child(if sel.is_none() { title.clone() } else { entry.name.clone() }))
-                            .child(div().text_center().text_size(px(12.))
-                                .text_color(on_variant()).child(subtitle))
-                            .children(preview_text.map(|text| {
-                                div().p_2().rounded(px(8.)).bg(surface())
-                                    .border_1().border_color(outline())
-                                    .text_size(px(11.)).text_color(on_variant())
-                                    .child(text)
-                            }))
-                            .child(div().h(px(1.)).bg(rgba(0xd2d2d799)))
-                            .child(section_label("Informasi"))
-                            .child(info_row("Diubah", fmt_time(entry.modified)))
-                            .when(entry.mode != 0, |d| d.child(info_row(
-                                "Izin POSIX",
-                                format!("{} ({:04o})",
-                                    fmt_perm(entry.mode, entry.is_dir), entry.mode & 0o7777),
-                            )))
-                            .child(info_row("Pemilik",
-                                format!("{0}:{0}", user_name())))
-                            .children(if entry.is_symlink {
-                                let target = std::fs::read_link(&entry.path)
-                                    .map(|t| t.display().to_string())
-                                    .unwrap_or_else(|_| "—".into());
-                                vec![info_row("Target", target)]
-                            } else {
-                                Vec::new()
-                            })
-                            .children(if entry.is_dir && sel.is_some() {
-                                vec![info_row("Isi", match self.props_size {
-                                    Some((bytes, count)) =>
-                                        format!("{count} item • {}", fmt_size(bytes)),
-                                    None => "Menghitung…".into(),
-                                })]
-                            } else {
-                                Vec::new()
-                            })
-                    }))
-                    .child(
-                        div().flex().flex_col().gap_2()
-                            .child(
-                                div().id("insp-terminal")
-                                    .flex().items_center().justify_center().gap_2()
-                                    .px_3().py_2().rounded(px(8.)).cursor_pointer()
-                                    .bg(surface()).border_1().border_color(outline())
-                                    .hover(|s| s.bg(container_high()))
-                                    .child(icon(IconName::Terminal, 15., on_surface()))
-                                    .child(div().text_size(px(12.))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(on_surface()).child("Buka di Terminal"))
-                                    .on_click(cx.listener(|this, _, _, _cx| {
-                                        let dir = this.selected_entry()
-                                            .filter(|e| e.is_dir).map(|e| e.path)
-                                            .unwrap_or_else(|| this.cwd.clone());
-                                        open_terminal(&dir);
-                                    })),
-                            )
-                            .child(
-                                div().id("insp-copy-path")
-                                    .flex().items_center().justify_center().gap_2()
-                                    .px_3().py_2().rounded(px(8.)).cursor_pointer()
-                                    .bg(surface()).border_1().border_color(outline())
-                                    .hover(|s| s.bg(container_high()))
-                                    .child(icon(IconName::Link, 15., on_surface()))
-                                    .child(div().text_size(px(12.))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(on_surface())
-                                        .child(if self.copied_feedback { "Tersalin" } else { "Salin Jalur" }))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        let path = this.selected_entry()
-                                            .map(|e| e.path)
-                                            .unwrap_or_else(|| this.cwd.clone());
-                                        cx.write_to_clipboard(ClipboardItem::new_string(
-                                            path.display().to_string()));
-                                        this.status_msg =
-                                            Some(format!("Jalur {} disalin.", path.display()));
-                                        this.copied_feedback = true;
-                                        cx.notify();
-                                        cx.spawn(async move |this, cx| {
-                                            cx.background_spawn(async {
-                                                std::thread::sleep(
-                                                    std::time::Duration::from_millis(1500));
-                                            }).await;
-                                            let _ = this.update(cx, |neo, cx| {
-                                                neo.copied_feedback = false;
-                                                cx.notify();
-                                            });
-                                        }).detach();
-                                    })),
-                            ),
-                    )
-                    .child(
-                        div().flex().flex_col().gap_2().pt_2()
-                            .border_t_1().border_color(rgba(0xd2d2d799))
-                            .child(section_label("Tag"))
-                            .child(
-                                div().flex().flex_wrap().gap_1p5()
-                                    .children(NeoTag::ALL.into_iter().map(|tag| {
-                                        let label = tag.label();
-                                        let target = sel.as_ref().map(|e| e.path.clone())
-                                            .unwrap_or_else(|| self.cwd.clone());
-                                        let active = self.tags.get(&target)
-                                            .map(|t| t == label).unwrap_or(false);
-                                        div().id(SharedString::from(format!("insp-tag-{label}")))
-                                            .cursor_pointer()
-                                            .child(neo_tag_chip(tag, active))
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                if this.tags.get(&target)
-                                                    .map(|t| t == label).unwrap_or(false) {
-                                                    this.tags.remove(&target);
-                                                } else {
-                                                    this.tags.insert(
-                                                        target.clone(), label.to_string());
-                                                }
-                                                save_tags(&this.tags);
-                                                cx.notify();
-                                            }))
-                                    })),
-                            ),
-                    ),
-            );
-
-        // ----------------------------------------------------------- footer
-        let footer = div()
-            .flex_none().h(px(26.)).flex().items_center().justify_between().gap_2().px_3()
-            .bg(container_low()).border_t_1().border_color(rgba(0xd2d2d7cc))
-            .child(div().flex_none().text_size(px(11.)).text_color(on_variant()).child(
-                if let Some(msg) = &self.status_msg {
-                    msg.clone()
-                } else if let Some(busy) = &self.busy {
-                    busy.clone()
-                } else if !self.selected.is_empty() {
-                    let bytes: u64 = self.entries.iter()
-                        .filter(|e| self.selected.contains(&e.path) && !e.is_dir)
-                        .map(|e| e.size).sum();
-                    if bytes > 0 {
-                        format!("{} dipilih ({}) dari {total} item", self.selected.len(), fmt_size(bytes))
-                    } else {
-                        format!("{} dipilih dari {total} item", self.selected.len())
-                    }
-                } else {
-                    format!("{total} item")
-                },
-            ))
-            .child(
-                div().flex_none().flex().items_center().gap_2()
-                    .child(div().w(px(64.)).h(px(3.)).rounded_full().bg(container_high())
-                        .overflow_hidden()
-                        .child(div().h_full().rounded_full().bg(primary()).w(relative(
-                            self.disk.as_ref()
-                                .map(|(_, total_b, used_b, _)| {
-                                    if *total_b > 0 { *used_b as f32 / *total_b as f32 } else { 0.0 }
-                                })
-                                .unwrap_or(0.0),
-                        ))))
-                    .child(div().text_size(px(11.)).text_color(on_variant())
-                        .child(format!("{avail} tersedia"))),
-            );
-
-        // ---------------------------------------------------------- tab bar
-        let tab_labels: Vec<String> = self.tabs.iter().enumerate().map(|(ix, tab)| {
-            let cwd = if ix == self.active_tab { &self.cwd } else { &tab.cwd };
-            if cwd == &home_dir() {
-                user_name()
-            } else {
-                cwd.file_name().map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "/".into())
-            }
-        }).collect();
-        let tab_bar = div()
-            .flex_none().flex().items_center().gap_1().px_3().py_1p5()
-            .bg(rgba(0xececeeff)).border_b_1().border_color(rgba(0xd2d2d7cc))
-            .children(tab_labels.into_iter().enumerate().map(|(ix, label)| {
-                let active = ix == self.active_tab;
-                div().id(SharedString::from(format!("tab-{ix}")))
-                    .flex().items_center().gap_1p5().px_2p5().py_1().rounded(px(6.))
-                    .cursor_pointer()
-                    .when(active, |d| d.bg(surface()).shadow_sm())
-                    .when(!active, |d| d.hover(|s| s.bg(container_high())))
-                    .child(icon(IconName::Folder, 14., if active { folder_blue() } else { on_variant() }))
-                    .child(div().max_w(px(140.)).truncate().text_size(px(12.))
-                        .when(active, |d| d.font_weight(FontWeight::SEMIBOLD).text_color(on_surface()))
-                        .when(!active, |d| d.text_color(on_variant()))
-                        .child(label))
-                    .when(self.tabs.len() > 1, |d| d.child(
-                        div().id(SharedString::from(format!("tab-x-{ix}")))
-                            .p_0p5().rounded(px(4.)).cursor_pointer()
-                            .hover(|s| s.bg(container_high()))
-                            .child(icon(IconName::X, 11., on_variant()))
-                            .on_click(cx.listener(move |this, _, _, cx| this.close_tab(ix, cx))),
-                    ))
-                    .on_click(cx.listener(move |this, _, _, cx| this.switch_tab(ix, cx)))
-            }))
-            .child(
-                div().id("tab-new").size(px(24.)).rounded(px(6.))
-                    .flex().items_center().justify_center().cursor_pointer()
-                    .hover(|s| s.bg(container_high()))
-                    .child(icon(IconName::Plus, 15., on_variant()))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let path = this.cwd.clone();
-                        this.new_tab(path, cx);
-                    })),
-            );
-
-        // ---------------------------------------------------------- overlays
-        let win_w = f32::from(window.bounds().size.width);
-        let win_h = f32::from(window.bounds().size.height);
-        let mut overlays: Vec<AnyElement> = Vec::new();
-
-        if let Some((pos, on_item)) = self.menu {
-            let has_sel = !self.selected.is_empty();
-            let sel_entry = self.selected_entry();
-            let sel_is_file = sel_entry.as_ref().map(|e| !e.is_dir).unwrap_or(false);
-            let sel_is_archive = sel_entry.as_ref()
-                .map(|e| !e.is_dir && is_archive(&e.path)).unwrap_or(false);
-            let can_paste = self.clipboard.is_some();
-            type MenuItem = (MenuAction, &'static str, IconName, &'static str, bool);
-            let mut items: Vec<MenuItem> = Vec::new();
-            let mut more: Vec<MenuItem> = Vec::new();
-            if on_item && has_sel {
-                items.push((MenuAction::Open, "Buka", IconName::FolderOpen, "Enter", false));
-                items.push((MenuAction::OpenNewTab, "Buka di Tab Baru", IconName::SquarePlus, "Ctrl+T", false));
-                items.push((MenuAction::Copy, "Salin", IconName::Copy, "Ctrl+C", false));
-                items.push((MenuAction::Cut, "Potong", IconName::Scissors, "Ctrl+X", false));
-                items.push((MenuAction::Paste, "Tempel", IconName::ClipboardPaste, "Ctrl+V", !can_paste));
-                items.push((MenuAction::Rename, "Ganti Nama", IconName::Pencil, "F2", false));
-                items.push((MenuAction::Trash, "Pindahkan ke Sampah", IconName::Trash, "Del", false));
-                if sel_is_file {
-                    more.push((MenuAction::OpenWith, "Buka Dengan…", IconName::AppWindow, "", false));
-                }
-                if sel_is_archive {
-                    more.push((MenuAction::Extract, "Ekstrak di Sini", IconName::PackageOpen, "", false));
-                }
-                more.push((MenuAction::AddBookmark, "Tambah Bookmark", IconName::Bookmark, "Ctrl+D", false));
-                more.push((MenuAction::OpenTerminal, "Buka di Terminal", IconName::Terminal, "", false));
-                more.push((MenuAction::CopyPath, "Salin Jalur", IconName::Link, "", false));
-                more.push((MenuAction::CompressZip, "Kompres ke ZIP", IconName::Archive, "", false));
-                more.push((MenuAction::CompressTarGz, "Kompres ke tar.gz", IconName::Archive, "", false));
-                more.push((MenuAction::Properties, "Properti", IconName::Info, "Alt+Enter", false));
-                more.push((MenuAction::DeleteForever, "Hapus Permanen", IconName::CircleX, "Shift+Del", false));
-            } else {
-                items.push((MenuAction::Paste, "Tempel", IconName::ClipboardPaste, "Ctrl+V", !can_paste));
-                items.push((MenuAction::NewFolder, "Folder Baru", IconName::FolderPlus, "Ctrl+Shift+N", false));
-                items.push((MenuAction::SelectAll, "Pilih Semua", IconName::SquareCheck, "Ctrl+A", false));
-                items.push((MenuAction::Refresh, "Muat Ulang", IconName::RefreshCw, "Ctrl+R", false));
-                more.push((MenuAction::OpenTerminal, "Buka di Terminal", IconName::Terminal, "", false));
-                more.push((MenuAction::CopyPath, "Salin Jalur Folder", IconName::Link, "", false));
-                more.push((MenuAction::AddBookmark, "Bookmark Folder Ini", IconName::Bookmark, "Ctrl+D", false));
-                more.push((MenuAction::Properties, "Properti Folder", IconName::Info, "Alt+Enter", false));
-            }
-            let row_h = 32.;
-            let menu_w = 244.;
-            let menu_h = (items.len() + 1) as f32 * row_h + 18.;
-            let sub_h = more.len() as f32 * row_h + 14.;
-            let x = f32::from(pos.x).min(win_w - menu_w - 8.).max(4.);
-            // flip above the click point when there is not enough room below
-            let click_y = f32::from(pos.y);
-            let y = if click_y + menu_h + 8. > win_h {
-                (click_y - menu_h).max(4.)
-            } else {
-                click_y
-            };
-            let sub_x = if x + menu_w + 4. + menu_w <= win_w - 4. {
-                x + menu_w + 4.
-            } else {
-                (x - menu_w - 4.).max(4.)
-            };
-            // submenu bottom aligns with main menu bottom, clamped on-screen
-            let sub_y = (y + menu_h - sub_h).clamp(4., (win_h - sub_h - 8.).max(4.));
-            let render_item = |cx: &mut Context<Self>, (action, label, ic, shortcut, disabled): MenuItem| {
-                let danger = action == MenuAction::DeleteForever;
-                div().id(SharedString::from(format!("menu-{label}")))
-                    .flex().items_center().gap_2().px_2().py_1p5().rounded(px(6.))
-                    .when(!disabled, |d| d.cursor_pointer().hover(|s| s.bg(primary_container())))
-                    .child(icon(ic, 15., if danger { rgb(0xff3b30).into() } else if disabled { rgba(0x51515466).into() } else { on_variant() }))
-                    .child(div().flex_1().text_size(px(13.))
-                        .text_color(if danger { rgb(0xff3b30).into() } else if disabled { rgba(0x51515466).into() } else { on_surface() })
-                        .child(label))
-                    .child(div().text_size(px(11.)).text_color(on_variant()).child(shortcut))
-                    .when(!disabled, |d| d.on_click(cx.listener(move |this, _, window, cx| {
-                        this.menu_sub_open = false;
-                        this.menu_action(action, window, cx);
-                    })))
-            };
-            let sub_open = self.menu_sub_open;
-            overlays.push(
-                div().absolute().inset_0()
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                        this.menu = None;
-                        this.menu_sub_open = false;
-                        cx.notify();
-                    }))
-                    .on_mouse_down(MouseButton::Right, cx.listener(|this, _, _, cx| {
-                        this.menu = None;
-                        this.menu_sub_open = false;
-                        cx.notify();
-                    }))
-                    .child(
-                        div().absolute().left(px(x)).top(px(y)).w(px(menu_w))
-                            .flex().flex_col().p_1p5().gap_0p5()
-                            .rounded(px(10.)).bg(surface())
-                            .border_1().border_color(outline()).shadow_lg()
-                            .children(items.into_iter().map(|item| render_item(cx, item)))
-                            .child(div().h(px(1.)).bg(rgba(0xd2d2d799)).my_0p5())
-                            .child(
-                                div().id("menu-more")
-                                    .flex().items_center().gap_2().px_2().py_1p5().rounded(px(6.))
-                                    .cursor_pointer()
-                                    .when(sub_open, |d| d.bg(primary_container()))
-                                    .hover(|s| s.bg(primary_container()))
-                                    .child(icon(IconName::Ellipsis, 15., on_variant()))
-                                    .child(div().flex_1().text_size(px(13.))
-                                        .text_color(on_surface()).child("Lainnya"))
-                                    .child(icon(IconName::ChevronRight, 14., on_variant()))
-                                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                                        if *hovered && !this.menu_sub_open {
-                                            this.menu_sub_open = true;
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.menu_sub_open = !this.menu_sub_open;
-                                        cx.notify();
-                                    })),
-                            ),
-                    )
-                    .when(sub_open, |d| d.child(
-                        div().absolute().left(px(sub_x)).top(px(sub_y)).w(px(menu_w))
-                            .flex().flex_col().p_1p5().gap_0p5()
-                            .rounded(px(10.)).bg(surface())
-                            .border_1().border_color(outline()).shadow_lg()
-                            .children(more.into_iter().map(|item| render_item(cx, item))),
-                    ))
-                    .into_any_element(),
-            );
-        }
-
-        if self.rename_target.is_some() {
-            overlays.push(
-                div().absolute().inset_0().flex().items_center().justify_center()
-                    .bg(rgba(0x00000040))
-                    .child(
-                        div().w(px(360.)).flex().flex_col().gap_3().p_4()
-                            .rounded(px(12.)).bg(surface()).shadow_lg()
-                            .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD)
-                                .text_color(on_surface()).child("Ganti Nama"))
-                            .child(Input::new(&self.rename_input))
-                            .child(
-                                div().flex().justify_end().gap_2()
-                                    .child(
-                                        div().id("rename-cancel").px_3().py_1p5().rounded(px(6.))
-                                            .bg(sidebar_bg()).cursor_pointer().hover(|s| s.bg(container_high()))
-                                            .text_size(px(13.)).text_color(on_surface()).child("Batal")
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.rename_target = None;
-                                                cx.notify();
-                                            })),
-                                    )
-                                    .child(
-                                        div().id("rename-ok").px_3().py_1p5().rounded(px(6.))
-                                            .bg(primary()).cursor_pointer().hover(|s| s.bg(rgb(0x004999)))
-                                            .text_size(px(13.)).font_weight(FontWeight::MEDIUM)
-                                            .text_color(rgb(0xffffff)).child("Simpan")
-                                            .on_click(cx.listener(|this, _, _, cx| this.commit_rename(cx))),
-                                    ),
-                            ),
-                    )
-                    .into_any_element(),
-            );
-        }
-
-        if let Some(paths) = &self.confirm_delete {
-            let n = paths.len();
-            let first = paths.first()
-                .and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let paths = paths.clone();
-            overlays.push(
-                div().absolute().inset_0().flex().items_center().justify_center()
-                    .bg(rgba(0x00000040))
-                    .child(
-                        div().w(px(380.)).flex().flex_col().gap_3().p_4()
-                            .rounded(px(12.)).bg(surface()).shadow_lg()
-                            .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD)
-                                .text_color(on_surface()).child("Hapus Permanen?"))
-                            .child(div().text_size(px(13.)).text_color(on_variant()).child(format!(
-                                "{n} item ({first}) akan dihapus permanen dan tidak bisa dikembalikan."
-                            )))
-                            .child(
-                                div().flex().justify_end().gap_2()
-                                    .child(
-                                        div().id("del-cancel").px_3().py_1p5().rounded(px(6.))
-                                            .bg(sidebar_bg()).cursor_pointer().hover(|s| s.bg(container_high()))
-                                            .text_size(px(13.)).text_color(on_surface()).child("Batal")
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.confirm_delete = None;
-                                                cx.notify();
-                                            })),
-                                    )
-                                    .child(
-                                        div().id("del-ok").px_3().py_1p5().rounded(px(6.))
-                                            .bg(rgb(0xff3b30)).cursor_pointer().hover(|s| s.bg(rgb(0xd70015)))
-                                            .text_size(px(13.)).font_weight(FontWeight::MEDIUM)
-                                            .text_color(rgb(0xffffff)).child("Hapus Permanen")
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.do_delete_forever(paths.clone(), cx);
-                                            })),
-                                    ),
-                            ),
-                    )
-                    .into_any_element(),
-            );
-        }
-
-        if let Some((path, mime, apps)) = &self.open_with {
-            let path = path.clone();
-            let mime = mime.clone();
-            let apps = apps.clone();
-            let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            overlays.push(
-                div().absolute().inset_0().flex().items_center().justify_center()
-                    .bg(rgba(0x00000040))
-                    .child(
-                        div().w(px(400.)).max_h(px(520.)).flex().flex_col().gap_3().p_4()
-                            .rounded(px(12.)).bg(surface()).shadow_lg()
-                            .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD)
-                                .text_color(on_surface())
-                                .child(format!("Buka \"{file_name}\" Dengan")))
-                            .child(div().text_size(px(12.)).text_color(on_variant())
-                                .child(format!("Tipe: {mime}")))
-                            .child(
-                                div().id("open-with-list").flex_1().min_h_0().overflow_y_scroll()
-                                    .flex().flex_col().gap_0p5()
-                                    .when(apps.is_empty(), |d| d.child(
-                                        div().px_2().py_2().text_size(px(13.)).text_color(on_variant())
-                                            .child("Tidak ada aplikasi terdaftar untuk tipe ini."),
-                                    ))
-                                    .children(apps.into_iter().map(|app| {
-                                        let exec = app.exec.clone();
-                                        let desktop = app.desktop_file.clone();
-                                        let path = path.clone();
-                                        let mime = mime.clone();
-                                        div().id(SharedString::from(format!("app-{}", app.desktop_file)))
-                                            .flex().items_center().gap_2().px_2().py_2().rounded(px(6.))
-                                            .cursor_pointer().hover(|s| s.bg(primary_container()))
-                                            .child(icon(IconName::AppWindow, 18., primary()))
-                                            .child(div().flex_1().text_size(px(13.))
-                                                .text_color(on_surface()).child(app.name.clone()))
-                                            .when(app.is_default, |d| d.child(
-                                                div().px_1p5().py_0p5().rounded_full().bg(primary_container())
-                                                    .text_size(px(11.)).text_color(primary())
-                                                    .child("Default"),
-                                            ))
-                                            .when(!app.is_default, |d| {
-                                                let desktop = desktop.clone();
-                                                let mime = mime.clone();
-                                                d.child(
-                                                    div().id(SharedString::from(format!("app-def-{}", app.desktop_file)))
-                                                        .px_1p5().py_0p5().rounded(px(4.)).cursor_pointer()
-                                                        .hover(|s| s.bg(container_high()))
-                                                        .text_size(px(11.)).text_color(on_variant())
-                                                        .child("Jadikan default")
-                                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                                            let _ = std::process::Command::new("xdg-mime")
-                                                                .args(["default", &desktop, &mime])
-                                                                .status();
-                                                            this.status_msg = Some(format!(
-                                                                "Aplikasi default {mime} diubah"));
-                                                            this.open_with = None;
-                                                            cx.notify();
-                                                        })),
-                                                )
-                                            })
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                launch_app(&exec, &path);
-                                                this.open_with = None;
-                                                cx.notify();
-                                            }))
-                                    })),
-                            )
-                            .child(
-                                div().flex().justify_end()
-                                    .child(
-                                        div().id("ow-cancel").px_3().py_1p5().rounded(px(6.))
-                                            .bg(sidebar_bg()).cursor_pointer().hover(|s| s.bg(container_high()))
-                                            .text_size(px(13.)).text_color(on_surface()).child("Batal")
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.open_with = None;
-                                                cx.notify();
-                                            })),
-                                    ),
-                            ),
-                    )
-                    .into_any_element(),
-            );
-        }
-
-        if let Some(path) = &self.properties {
-            use std::os::unix::fs::{MetadataExt, PermissionsExt};
-            let path = path.clone();
-            let md = std::fs::metadata(&path).ok();
-            let is_dir = path.is_dir();
-            let mode = md.as_ref().map(|m| m.mode()).unwrap_or(0);
-            let size_text = if is_dir {
-                match self.props_size {
-                    Some((bytes, count)) => format!("{} ({count} item)", fmt_size(bytes)),
-                    None => "Menghitung…".into(),
-                }
-            } else {
-                md.as_ref().map(|m| fmt_size(m.len())).unwrap_or_else(|| "—".into())
-            };
-            let modified = md.as_ref().and_then(|m| m.modified().ok())
-                .map(|t| fmt_time(Some(t))).unwrap_or_else(|| "—".into());
-            let created = md.as_ref().and_then(|m| m.created().ok())
-                .map(|t| fmt_time(Some(t))).unwrap_or_else(|| "—".into());
-            let name = if path == home_dir() {
-                user_name()
-            } else {
-                path.file_name().map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| path.display().to_string())
-            };
-            let perm_rows: Vec<(&'static str, u32)> = vec![
-                ("Pemilik", 0o700), ("Grup", 0o070), ("Lainnya", 0o007),
-            ];
-            overlays.push(
-                div().absolute().inset_0().flex().items_center().justify_center()
-                    .bg(rgba(0x00000040))
-                    .child(
-                        div().w(px(420.)).flex().flex_col().gap_3().p_4()
-                            .rounded(px(12.)).bg(surface()).shadow_lg()
-                            .child(
-                                div().flex().items_center().gap_3()
-                                    .child(match self.thumbs.get(&path) {
-                                        Some(t) => img(t.clone()).w(px(56.)).h(px(44.))
-                                            .rounded(px(6.)).object_fit(ObjectFit::Contain)
-                                            .into_any_element(),
-                                        None => icon(
-                                            if is_dir { IconName::Folder } else { IconName::File },
-                                            40.,
-                                            if is_dir { folder_blue() } else { on_variant() },
-                                        ).into_any_element(),
-                                    })
-                                    .child(
-                                        div().flex_1().min_w_0().flex().flex_col().gap_0p5()
-                                            .child(div().truncate().text_size(px(15.))
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(on_surface()).child(name))
-                                            .child(div().truncate().text_size(px(12.))
-                                                .text_color(on_variant())
-                                                .child(path.display().to_string())),
-                                    ),
-                            )
-                            .child(
-                                div().flex().flex_col().gap_2()
-                                    .child(info_row("Jenis", if is_dir { "Folder".into() } else { mime_of(&path) }))
-                                    .child(info_row("Ukuran", size_text))
-                                    .child(info_row("Diubah", modified))
-                                    .child(info_row("Dibuat", created))
-                                    .child(info_row("Pemilik", format!("{0}:{0}", user_name())))
-                                    .child(info_row("Izin POSIX", fmt_perm(mode, is_dir))),
-                            )
-                            .child(
-                                div().flex().flex_col().gap_1p5().pt_2()
-                                    .border_t_1().border_color(rgba(0xd2d2d799))
-                                    .child(section_label("Izin Akses"))
-                                    .children(perm_rows.into_iter().map(|(label, mask)| {
-                                        let shift = match mask { 0o700 => 6, 0o070 => 3, _ => 0 };
-                                        div().flex().items_center().gap_2()
-                                            .child(div().w(px(70.)).text_size(px(13.))
-                                                .text_color(on_surface()).child(label))
-                                            .children([("Baca", 4u32), ("Tulis", 2), ("Eksekusi", 1)].into_iter().map(|(plabel, bit)| {
-                                                let flag = bit << shift;
-                                                let on = mode & flag != 0;
-                                                let path = path.clone();
-                                                div().id(SharedString::from(format!("perm-{label}-{plabel}")))
-                                                    .flex().items_center().gap_1p5().px_2().py_1()
-                                                    .rounded(px(6.)).cursor_pointer()
-                                                    .when(on, |d| d.bg(primary_container()))
-                                                    .when(!on, |d| d.bg(sidebar_bg()))
-                                                    .hover(|s| s.bg(container_high()))
-                                                    .child(icon(
-                                                        if on { IconName::SquareCheck } else { IconName::Square },
-                                                        14.,
-                                                        if on { primary() } else { on_variant() },
-                                                    ))
-                                                    .child(div().text_size(px(12.))
-                                                        .text_color(on_surface()).child(plabel))
-                                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                                        let new_mode = if on { mode & !flag } else { mode | flag };
-                                                        let _ = std::fs::set_permissions(
-                                                            &path,
-                                                            std::fs::Permissions::from_mode(new_mode & 0o7777),
-                                                        );
-                                                        this.reload();
-                                                        cx.notify();
-                                                    }))
-                                            }))
-                                    })),
-                            )
-                            .child(
-                                div().flex().justify_end().gap_2()
-                                    .child(
-                                        div().id("props-copy").px_3().py_1p5().rounded(px(6.))
-                                            .bg(sidebar_bg()).cursor_pointer().hover(|s| s.bg(container_high()))
-                                            .text_size(px(13.)).text_color(on_surface()).child("Salin Jalur")
-                                            .on_click(cx.listener({
-                                                let path = path.clone();
-                                                move |this, _, _, cx| {
-                                                    cx.write_to_clipboard(ClipboardItem::new_string(
-                                                        path.display().to_string()));
-                                                    this.status_msg = Some("Jalur disalin.".into());
-                                                    cx.notify();
-                                                }
-                                            })),
-                                    )
-                                    .child(
-                                        div().id("props-close").px_3().py_1p5().rounded(px(6.))
-                                            .bg(primary()).cursor_pointer().hover(|s| s.bg(rgb(0x004999)))
-                                            .text_size(px(13.)).font_weight(FontWeight::MEDIUM)
-                                            .text_color(rgb(0xffffff)).child("Tutup")
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.properties = None;
-                                                cx.notify();
-                                            })),
-                                    ),
-                            ),
-                    )
-                    .into_any_element(),
-            );
-        }
-
-
-        if self.sort_menu_open {
-            overlays.push(
-                div().absolute().inset_0()
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                        this.sort_menu_open = false;
-                        cx.notify();
-                    }))
-                    .child(
-                        div().absolute().right(px(260.)).top(px(96.)).w(px(230.))
-                            .flex().flex_col().p_1p5().gap_0p5()
-                            .rounded(px(10.)).bg(surface())
-                            .border_1().border_color(outline()).shadow_lg()
-                            .child(section_label("Urutkan menurut"))
-                            .children([SortMode::Name, SortMode::Date, SortMode::Size, SortMode::Kind]
-                                .into_iter().map(|mode| {
-                                    let active = self.sort == mode;
-                                    div().id(SharedString::from(format!("sort-{}", mode.label())))
-                                        .flex().items_center().gap_2().px_2().py_1p5().rounded(px(6.))
-                                        .cursor_pointer().hover(|s| s.bg(primary_container()))
-                                        .child(icon(
-                                            if active { IconName::Check } else { IconName::Minus },
-                                            14.,
-                                            if active { primary() } else { rgba(0x00000000).into() },
-                                        ))
-                                        .child(div().flex_1().text_size(px(13.))
-                                            .text_color(on_surface()).child(mode.label()))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            if this.sort == mode {
-                                                this.sort_desc = !this.sort_desc;
-                                            } else {
-                                                this.sort = mode;
-                                                this.sort_desc = mode == SortMode::Date || mode == SortMode::Size;
-                                            }
-                                            this.sort_menu_open = false;
-                                            this.refresh_visible();
-                                            cx.notify();
-                                        }))
-                                }))
-                            .child(div().h(px(1.)).bg(rgba(0xd2d2d799)).my_1())
-                            .child(
-                                div().id("sort-desc").flex().items_center().gap_2().px_2().py_1p5()
-                                    .rounded(px(6.)).cursor_pointer().hover(|s| s.bg(primary_container()))
-                                    .child(icon(
-                                        if self.sort_desc { IconName::SquareCheck } else { IconName::Square },
-                                        14., if self.sort_desc { primary() } else { on_variant() }))
-                                    .child(div().text_size(px(13.)).text_color(on_surface())
-                                        .child("Urutan menurun"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.sort_desc = !this.sort_desc;
-                                        this.refresh_visible();
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                div().id("sort-folders").flex().items_center().gap_2().px_2().py_1p5()
-                                    .rounded(px(6.)).cursor_pointer().hover(|s| s.bg(primary_container()))
-                                    .child(icon(
-                                        if self.folders_first { IconName::SquareCheck } else { IconName::Square },
-                                        14., if self.folders_first { primary() } else { on_variant() }))
-                                    .child(div().text_size(px(13.)).text_color(on_surface())
-                                        .child("Folder di atas"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.folders_first = !this.folders_first;
-                                        this.refresh_visible();
-                                        cx.notify();
-                                    })),
-                            ),
-                    )
-                    .into_any_element(),
-            );
-        }
-
-
-        if let Some(job) = &self.job {
-            let done = job.done.load(Ordering::Relaxed);
-            let total = job.total.load(Ordering::Relaxed);
-            let frac = if total > 0 { (done as f32 / total as f32).min(1.0) } else { 0.0 };
-            let label = job.label.lock().map(|l| l.clone()).unwrap_or_default();
-            let detail = if job.bytes {
-                format!("{} / {} · {:.0}%", fmt_size(done), fmt_size(total), frac * 100.0)
-            } else {
-                format!("{done} / {total} · {:.0}%", frac * 100.0)
-            };
-            let job = job.clone();
-            overlays.push(
-                div().absolute().right(px(16.)).bottom(px(44.)).w(px(320.))
-                    .flex().flex_col().gap_2().p_3()
-                    .rounded(px(12.)).bg(surface())
-                    .border_1().border_color(outline()).shadow_lg()
-                    .child(
-                        div().flex().items_center().gap_2()
-                            .child(icon(IconName::Loader, 16., primary()))
-                            .child(div().flex_1().min_w_0().truncate().text_size(px(13.))
-                                .font_weight(FontWeight::MEDIUM).text_color(on_surface())
-                                .child(label))
-                            .child(
-                                div().id("job-cancel").px_2().py_1().rounded(px(6.))
-                                    .bg(sidebar_bg()).cursor_pointer().hover(|s| s.bg(container_high()))
-                                    .text_size(px(12.)).text_color(rgb(0xd70015)).child("Batal")
-                                    .on_click(move |_, _, _| {
-                                        job.cancel.store(true, Ordering::Relaxed);
-                                    }),
-                            ),
-                    )
-                    .child(
-                        div().w_full().h(px(6.)).rounded_full().bg(container_high())
-                            .child(div().h_full().rounded_full().bg(primary())
-                                .w(relative(frac))),
-                    )
-                    .child(div().text_size(px(12.)).text_color(on_variant()).child(detail))
-                    .into_any_element(),
-            );
-        }
-
+        let sidebar = self.render_sidebar(cx);
+        let toolbar = self.render_toolbar(cx);
+        let body = self.render_body(tile_w, cx);
+        let inspector = self.render_inspector(cx);
+        let footer = self.render_footer();
+        let tab_bar = self.render_tab_bar(cx);
+        let overlays = self.render_overlays(window, cx);
 
         div()
             .id("neo-root")

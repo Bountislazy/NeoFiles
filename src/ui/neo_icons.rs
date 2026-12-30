@@ -9,8 +9,6 @@ use gpui_kit::*;
 pub mod palette {
     use gpui_kit::{rgb, rgba, Rgba};
     pub fn white() -> Rgba { rgb(0xffffff) }
-    pub fn canvas() -> Rgba { rgb(0xf8fafc) }
-    pub fn hover_bg() -> Rgba { rgb(0xf1f5f9) }
     pub fn border_subtle() -> Rgba { rgb(0xcbd5e1) }
     pub fn text_primary() -> Rgba { rgb(0x1e293b) }
     pub fn slate() -> Rgba { rgb(0x64748b) }
@@ -19,7 +17,6 @@ pub mod palette {
     pub fn cobalt() -> Rgba { rgb(0x105ac2) }
     pub fn sky_tab() -> Rgba { rgb(0x8ec5ff) }
     pub fn folder_fill() -> Rgba { rgb(0xe6f2ff) }
-    pub fn selected_bg() -> Rgba { rgb(0xeff6ff) }
     pub fn hidden_fill() -> Rgba { rgba(0xf1f5f988) }
     pub fn hidden_stroke() -> Rgba { rgb(0x94a3b8) }
     pub fn coral() -> Rgba { rgb(0xef4444) }
@@ -203,9 +200,6 @@ impl NeoTag {
         }
     }
 
-    pub fn from_label(label: &str) -> Option<Self> {
-        NeoTag::ALL.into_iter().find(|t| t.label() == label)
-    }
 
     pub fn dot_color(self) -> Rgba {
         match self {
@@ -373,6 +367,3 @@ pub fn neo_tag_chip(tag: NeoTag, active: bool) -> Div {
         )
 }
 
-pub fn neo_tag_dot(tag: NeoTag) -> Div {
-    div().size(px(8.)).rounded_full().bg(tag.dot_color())
-}
