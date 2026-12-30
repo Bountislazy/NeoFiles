@@ -4891,7 +4891,7 @@ impl Neo {
                                     }))))
                             .child(section_label("Tentang"))
                             .child(div().p_3().rounded(px(12.)).bg(card()).border_1().border_color(outline()).text_size(px(12.)).text_color(on_variant())
-                                .child(format!("Neo Files 0.2.0 — Rust + GPUI. Tema aktif: {}. Pengaturan tersimpan di {}.",
+                                .child(format!("Neo Files 0.3.0 — Rust + GPUI. Tema aktif: {}. Pengaturan tersimpan di {}.",
                                     THEMES[self.theme_ix].name,
                                     settings_file().display()))),
                         ),
