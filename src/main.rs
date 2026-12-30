@@ -33,19 +33,19 @@ pub(crate) struct Palette {
     pub surface: u32, pub sidebar: u32, pub low: u32, pub high: u32,
     pub text: u32, pub text2: u32, pub outline: u32,
     pub accent: u32, pub accent_soft: u32,
-    pub sel_bg: u32, pub sel_border: u32, pub sel_text: u32, pub folder: u32,
+    pub sel_bg: u32, pub sel_border: u32, pub sel_text: u32, pub folder: u32, pub card: u32,
 }
 const THEMES: &[Palette] = &[
-    Palette { name: "macOS Sequoia Light", dark: false, surface: 0xffffff, sidebar: 0xececee, low: 0xf5f5f7, high: 0xe2e2e6, text: 0x1d1d1f, text2: 0x515154, outline: 0xd2d2d7, accent: 0x0066cc, accent_soft: 0xe5f1ff, sel_bg: 0xeff6ff, sel_border: 0x288eff, sel_text: 0x105ac2, folder: 0x3b99fc },
-    Palette { name: "macOS Graphite Dark", dark: true, surface: 0x1c1c1e, sidebar: 0x262629, low: 0x2c2c2e, high: 0x2c2c2e, text: 0xf5f5f7, text2: 0x98989d, outline: 0x38383a, accent: 0x0a84ff, accent_soft: 0x2e3a4d, sel_bg: 0x2e3a4d, sel_border: 0x0a84ff, sel_text: 0xbfe0ff, folder: 0x5ac8fa },
-    Palette { name: "Nordic Frost", dark: false, surface: 0xeceff4, sidebar: 0xe5e9f0, low: 0xe8ecf3, high: 0xd8dee9, text: 0x2e3440, text2: 0x4c566a, outline: 0xd8dee9, accent: 0x5e81ac, accent_soft: 0xdbe5f2, sel_bg: 0xe0eaf6, sel_border: 0x5e81ac, sel_text: 0x3b567a, folder: 0x81a1c1 },
-    Palette { name: "Catppuccin Latte", dark: false, surface: 0xeff1f5, sidebar: 0xe6e9ef, low: 0xe9ebf0, high: 0xdce0e8, text: 0x4c4f69, text2: 0x6c6f85, outline: 0xccd0da, accent: 0x1e66f5, accent_soft: 0xdbe7fe, sel_bg: 0xe1ebfe, sel_border: 0x1e66f5, sel_text: 0x1448b8, folder: 0x7287fd },
-    Palette { name: "Catppuccin Mocha", dark: true, surface: 0x1e1e2e, sidebar: 0x181825, low: 0x252538, high: 0x313244, text: 0xcdd6f4, text2: 0xa6adc8, outline: 0x45475a, accent: 0xcba6f7, accent_soft: 0x3a2f52, sel_bg: 0x3d3260, sel_border: 0xcba6f7, sel_text: 0xe8dcff, folder: 0x89b4fa },
-    Palette { name: "Tokyo Night", dark: true, surface: 0x1a1b26, sidebar: 0x16161e, low: 0x212234, high: 0x292e42, text: 0xc0caf5, text2: 0x8a93c0, outline: 0x292e42, accent: 0x7aa2f7, accent_soft: 0x26345c, sel_bg: 0x28365e, sel_border: 0x7aa2f7, sel_text: 0xd3e0ff, folder: 0x2ac3de },
-    Palette { name: "Gruvbox Warm Light", dark: false, surface: 0xfbf1c7, sidebar: 0xebdbb2, low: 0xf5e9c4, high: 0xe8d5a8, text: 0x3c3836, text2: 0x665c54, outline: 0xd5c4a1, accent: 0xaf3a03, accent_soft: 0xf3d9c2, sel_bg: 0xf7e3c8, sel_border: 0xaf3a03, sel_text: 0x7c2a02, folder: 0xd79921 },
-    Palette { name: "Dracula Midnight", dark: true, surface: 0x282a36, sidebar: 0x21222c, low: 0x2f3242, high: 0x3a3d52, text: 0xf8f8f2, text2: 0xb8bcd4, outline: 0x44475a, accent: 0xbd93f9, accent_soft: 0x3d3358, sel_bg: 0x413a5e, sel_border: 0xbd93f9, sel_text: 0xe4d7ff, folder: 0x8be9fd },
-    Palette { name: "Everforest Sage", dark: false, surface: 0xfdf6e3, sidebar: 0xefebd4, low: 0xf6f0da, high: 0xe5e0c4, text: 0x5c6a72, text2: 0x829181, outline: 0xd5d0b8, accent: 0x3a94c5, accent_soft: 0xd9ecf5, sel_bg: 0xe2f0e9, sel_border: 0x35a77c, sel_text: 0x1f6f50, folder: 0x35a77c },
-    Palette { name: "Solarized Mist", dark: false, surface: 0xfdf6e3, sidebar: 0xeee8d5, low: 0xf5eedb, high: 0xe6ddc4, text: 0x073642, text2: 0x586e75, outline: 0xd3cbb8, accent: 0x268bd2, accent_soft: 0xd8ecf7, sel_bg: 0xe0f0ec, sel_border: 0x2aa198, sel_text: 0x14665e, folder: 0x2aa198 },
+    Palette { name: "macOS Sequoia Light", dark: false, surface: 0xffffff, sidebar: 0xececee, low: 0xf5f5f7, high: 0xe2e2e6, text: 0x1d1d1f, text2: 0x515154, outline: 0xd2d2d7, accent: 0x0066cc, accent_soft: 0xe5f1ff, sel_bg: 0xeff6ff, sel_border: 0x288eff, sel_text: 0x105ac2, folder: 0x3b99fc , card: 0xffffff },
+    Palette { name: "macOS Graphite Dark", dark: true, surface: 0x1c1c1e, sidebar: 0x262629, low: 0x2c2c2e, high: 0x2c2c2e, text: 0xf5f5f7, text2: 0x98989d, outline: 0x38383a, accent: 0x0a84ff, accent_soft: 0x2e3a4d, sel_bg: 0x2e3a4d, sel_border: 0x0a84ff, sel_text: 0xbfe0ff, folder: 0x5ac8fa , card: 0x2c2c2e },
+    Palette { name: "Nordic Frost", dark: false, surface: 0xeceff4, sidebar: 0xe5e9f0, low: 0xe8ecf3, high: 0xd8dee9, text: 0x2e3440, text2: 0x4c566a, outline: 0xd8dee9, accent: 0x5e81ac, accent_soft: 0xdbe5f2, sel_bg: 0xe0eaf6, sel_border: 0x5e81ac, sel_text: 0x3b567a, folder: 0x81a1c1 , card: 0xf8f9fb },
+    Palette { name: "Catppuccin Latte", dark: false, surface: 0xeff1f5, sidebar: 0xe6e9ef, low: 0xe9ebf0, high: 0xdce0e8, text: 0x4c4f69, text2: 0x6c6f85, outline: 0xccd0da, accent: 0x1e66f5, accent_soft: 0xdbe7fe, sel_bg: 0xe1ebfe, sel_border: 0x1e66f5, sel_text: 0x1448b8, folder: 0x7287fd , card: 0xffffff },
+    Palette { name: "Catppuccin Mocha", dark: true, surface: 0x1e1e2e, sidebar: 0x181825, low: 0x252538, high: 0x313244, text: 0xcdd6f4, text2: 0xa6adc8, outline: 0x45475a, accent: 0xcba6f7, accent_soft: 0x3a2f52, sel_bg: 0x3d3260, sel_border: 0xcba6f7, sel_text: 0xe8dcff, folder: 0x89b4fa , card: 0x252538 },
+    Palette { name: "Tokyo Night", dark: true, surface: 0x1a1b26, sidebar: 0x16161e, low: 0x212234, high: 0x292e42, text: 0xc0caf5, text2: 0x8a93c0, outline: 0x292e42, accent: 0x7aa2f7, accent_soft: 0x26345c, sel_bg: 0x28365e, sel_border: 0x7aa2f7, sel_text: 0xd3e0ff, folder: 0x2ac3de , card: 0x212234 },
+    Palette { name: "Gruvbox Warm Light", dark: false, surface: 0xfbf1c7, sidebar: 0xebdbb2, low: 0xf5e9c4, high: 0xe8d5a8, text: 0x3c3836, text2: 0x665c54, outline: 0xd5c4a1, accent: 0xaf3a03, accent_soft: 0xf3d9c2, sel_bg: 0xf7e3c8, sel_border: 0xaf3a03, sel_text: 0x7c2a02, folder: 0xd79921 , card: 0xfdf6e3 },
+    Palette { name: "Dracula Midnight", dark: true, surface: 0x282a36, sidebar: 0x21222c, low: 0x2f3242, high: 0x3a3d52, text: 0xf8f8f2, text2: 0xb8bcd4, outline: 0x44475a, accent: 0xbd93f9, accent_soft: 0x3d3358, sel_bg: 0x413a5e, sel_border: 0xbd93f9, sel_text: 0xe4d7ff, folder: 0x8be9fd , card: 0x2f3242 },
+    Palette { name: "Everforest Sage", dark: false, surface: 0xfdf6e3, sidebar: 0xefebd4, low: 0xf6f0da, high: 0xe5e0c4, text: 0x5c6a72, text2: 0x829181, outline: 0xd5d0b8, accent: 0x3a94c5, accent_soft: 0xd9ecf5, sel_bg: 0xe2f0e9, sel_border: 0x35a77c, sel_text: 0x1f6f50, folder: 0x35a77c , card: 0xfffdf7 },
+    Palette { name: "Solarized Mist", dark: false, surface: 0xfdf6e3, sidebar: 0xf5eedb, low: 0xede4cc, high: 0xe4d9bc, text: 0x2c2b28, text2: 0x5c584f, outline: 0xddd3b8, accent: 0x0066cc, accent_soft: 0xdceeff, sel_bg: 0xdceeff, sel_border: 0x0066cc, sel_text: 0x004999, folder: 0x007aff, card: 0xfffdf7 },
 ];
 static THEME_IX: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
@@ -73,6 +73,10 @@ fn sel_bg() -> Hsla { rgb(theme().sel_bg).into() }
 fn sel_border() -> Hsla { rgb(theme().sel_border).into() }
 fn sel_text() -> Hsla { rgb(theme().sel_text).into() }
 fn folder_blue() -> Hsla { rgb(theme().folder).into() }
+fn card() -> Hsla { rgb(theme().card).into() }
+fn mono_text(text: String, size: f32, color: Hsla) -> Div {
+    div().font_family("Roboto Mono").text_size(px(size)).text_color(color).child(text)
+}
 
 // ------------------------------------------------------------- animasi
 // Paket halus: fade + geser kecil, ease-out kubik, durasi pendek.
@@ -109,6 +113,8 @@ const PALETTE_COMMANDS: &[(&str, &str)] = &[
     ("properties", "Properti (Alt+Enter)"),
     ("compress-zip", "Kompres ke ZIP"),
     ("recursive", "Cari di Subfolder"),
+    ("disk-analyzer", "Analisis Disk (DiskTree)"),
+    ("ai", "Tanya AI tentang Berkas/Folder Ini"),
 ];
 
 // ----------------------------------------------------------------- model
@@ -160,6 +166,20 @@ fn kind_of(path: &Path, is_dir: bool) -> &'static str {
 }
 
 
+
+fn category_of(entry: &Entry) -> &'static str {
+    if entry.is_dir { return "Folder"; }
+    match entry.kind {
+        "Gambar" => "Gambar",
+        "Video" => "Video",
+        "Audio" => "Audio",
+        "Arsip" | "Arsip Tar" => "Arsip",
+        k if k.starts_with("Kode") || k.starts_with("Skrip") => "Kode",
+        "Dokumen" | "Dokumen PDF" | "Dokumen Markdown" | "Dokumen JSON"
+        | "Spreadsheet" | "Presentasi" => "Dokumen",
+        _ => "Lainnya",
+    }
+}
 
 fn entry_from_dir(item: &std::fs::DirEntry) -> Entry {
     let p = item.path();
@@ -362,19 +382,20 @@ fn disk_info(path: &Path) -> Option<(String, u64, u64, u64)> {
     #[cfg(windows)]
     {
         let drive = path.components().next()
-            .map(|c| c.as_os_str().to_string_lossy().into_owned())
-            .unwrap_or_else(|| "C:".into());
+            .map(|c| c.as_os_str().to_string_lossy().trim_end_matches([':', '\\']).to_string())
+            .filter(|d| d.len() == 1)
+            .unwrap_or_else(|| "C".into());
         let script = format!(
-            "$d=Get-CimInstance Win32_LogicalDisk -Filter \"DeviceID='{drive}'\"; \"$($d.Size) $($d.FreeSpace)\""
+            "$d=Get-PSDrive -Name {drive} -PSProvider FileSystem; \"$($d.Used) $($d.Free)\""
         );
         let out = std::process::Command::new("powershell")
-            .args(["-NoProfile", "-Command", &script]).output().ok()?;
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script]).output().ok()?;
         let text = String::from_utf8_lossy(&out.stdout);
         let cols: Vec<&str> = text.split_whitespace().collect();
         if cols.len() < 2 { return None; }
-        let total: u64 = cols[0].parse().ok()?;
+        let used: u64 = cols[0].parse().ok()?;
         let avail: u64 = cols[1].parse().ok()?;
-        return Some((drive, total, total.saturating_sub(avail), avail));
+        return Some((format!("{drive}:"), used + avail, used, avail));
     }
     #[cfg(not(windows))]
     {
@@ -387,6 +408,33 @@ fn disk_info(path: &Path) -> Option<(String, u64, u64, u64)> {
     let used: u64 = cols[2].parse().ok()?;
     let avail: u64 = cols[3].parse().ok()?;
     Some((cols[0].to_string(), total * 1024, used * 1024, avail * 1024))
+    }
+}
+
+/// (mount path, total, used, avail) untuk semua drive, satu panggilan OS.
+fn all_disks(mounts: &[Mount]) -> Vec<(PathBuf, u64, u64, u64)> {
+    #[cfg(windows)]
+    {
+        let _ = mounts;
+        let script = "Get-PSDrive -PSProvider FileSystem | ForEach-Object { \"$($_.Name) $($_.Used) $($_.Free)\" }";
+        if let Ok(out) = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script]).output() {
+            let text = String::from_utf8_lossy(&out.stdout);
+            return text.lines().filter_map(|line| {
+                let cols: Vec<&str> = line.split_whitespace().collect();
+                if cols.len() < 3 { return None; }
+                let used: u64 = cols[1].parse().ok()?;
+                let avail: u64 = cols[2].parse().ok()?;
+                Some((PathBuf::from(format!("{}:\\", cols[0])), used + avail, used, avail))
+            }).collect();
+        }
+        return Vec::new();
+    }
+    #[cfg(not(windows))]
+    {
+        mounts.iter().filter_map(|m| {
+            disk_info(&m.path).map(|(_, t, u, a)| (m.path.clone(), t, u, a))
+        }).collect()
     }
 }
 
@@ -446,6 +494,11 @@ fn generate_thumb(src: &Path, dst: &Path, video: bool) -> bool {
             .args(["-s", "256", "-t", "10%"])
             .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
             .status().map(|st| st.success()).unwrap_or(false)
+        || std::process::Command::new("ffmpeg")
+            .args(["-y", "-ss", "1", "-i"]).arg(src)
+            .args(["-frames:v", "1", "-vf", "scale=256:-1"]).arg(&tmp)
+            .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
+            .status().map(|st| st.success()).unwrap_or(false)
     } else {
         std::process::Command::new("magick")
             .arg(src).args(["-auto-orient", "-thumbnail", "256x256"])
@@ -461,15 +514,17 @@ fn generate_thumb(src: &Path, dst: &Path, video: bool) -> bool {
     }
 }
 
-fn text_preview(path: &Path) -> Option<String> {
+fn text_preview(path: &Path) -> Option<String> { text_preview_n(path, 14) }
+
+fn text_preview_n(path: &Path, max_lines: usize) -> Option<String> {
     use std::io::Read;
-    let mut buf = vec![0u8; 4096];
+    let mut buf = vec![0u8; 16384];
     let mut file = std::fs::File::open(path).ok()?;
     let n = file.read(&mut buf).ok()?;
     buf.truncate(n);
     if buf.contains(&0) { return None; }
     let text = String::from_utf8_lossy(&buf);
-    let lines: Vec<&str> = text.lines().take(14).collect();
+    let lines: Vec<&str> = text.lines().take(max_lines).collect();
     if lines.is_empty() { return None; }
     Some(lines.join("\n"))
 }
@@ -599,6 +654,7 @@ enum MenuAction {
     CompressZip, CompressTarGz, Compress7z, CompressZst, Extract, OpenWith, Properties,
     OpenBrowser(usize), CopyUri, CopyName, Duplicate, MakeSymlink,
     BulkRename, RestoreTrash, EmptyTrash, Checksum, QuickLook,
+    DiskAnalyzer, AiAsk,
 }
 
 
@@ -925,6 +981,114 @@ fn launch_exec(exec: &str, arg: &str) {
     if let Some((bin, args)) = parts.split_first() {
         let _ = std::process::Command::new(bin).args(args).spawn();
     }
+}
+
+fn ai_config_file() -> PathBuf { neo_config_dir().join("ai.txt") }
+
+/// (api_key, base_url, model) dari ai.txt baris key=/base=/model=.
+fn load_ai_config() -> (String, String, String) {
+    let mut key = String::new();
+    let mut base = "https://api.openai.com/v1".to_string();
+    let mut model = "gpt-4o-mini".to_string();
+    if let Ok(text) = std::fs::read_to_string(ai_config_file()) {
+        for line in text.lines() {
+            if let Some((k, v)) = line.split_once('=') {
+                match k.trim() {
+                    "key" => key = v.trim().to_string(),
+                    "base" if !v.trim().is_empty() => base = v.trim().trim_end_matches('/').to_string(),
+                    "model" if !v.trim().is_empty() => model = v.trim().to_string(),
+                    _ => {}
+                }
+            }
+        }
+    }
+    (key, base, model)
+}
+
+fn save_ai_key(key: &str) {
+    let (_, base, model) = load_ai_config();
+    if let Some(parent) = ai_config_file().parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(ai_config_file(),
+        format!("key={}\nbase={base}\nmodel={model}\n", key.trim()));
+}
+
+fn json_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Panggil endpoint OpenAI-compatible via curl (tanpa dependensi baru).
+fn ai_ask(prompt: &str) -> Result<String, String> {
+    let (key, base, model) = load_ai_config();
+    if key.is_empty() {
+        return Err("API key AI belum diisi. Buka Pengaturan > AI, tempel API key kamu (OpenAI-compatible), lalu Simpan.".into());
+    }
+    let body = format!(
+        "{{\"model\":\"{}\",\"messages\":[{{\"role\":\"system\",\"content\":\"Kamu asisten file manager Neo. Jawab ringkas dalam Bahasa Indonesia.\"}},{{\"role\":\"user\",\"content\":\"{}\"}}]}}",
+        json_escape(&model), json_escape(prompt));
+    let out = std::process::Command::new("curl")
+        .args(["-sS", "--max-time", "60", "-X", "POST",
+               &format!("{base}/chat/completions"),
+               "-H", &format!("Authorization: Bearer {key}"),
+               "-H", "Content-Type: application/json",
+               "-d", &body])
+        .output().map_err(|e| format!("curl gagal dijalankan: {e}"))?;
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    // ekstrak "content":"..." pertama tanpa parser JSON
+    if let Some(pos) = text.find("\"content\"") {
+        if let Some(start) = text[pos..].find("\":\"").map(|i| pos + i + 3) {
+            let mut result = String::new();
+            let mut chars = text[start..].chars();
+            while let Some(c) = chars.next() {
+                match c {
+                    '\\' => match chars.next() {
+                        Some('n') => result.push('\n'),
+                        Some('t') => result.push('\t'),
+                        Some('r') => {}
+                        Some(other) => result.push(other),
+                        None => break,
+                    },
+                    '"' => return Ok(result),
+                    c => result.push(c),
+                }
+            }
+            if !result.is_empty() { return Ok(result); }
+        }
+    }
+    Err(format!("Respons AI tidak terbaca: {}", &text[..text.len().min(300)]))
+}
+
+/// Scan anak folder untuk Disk Analyzer: (path, bytes, is_dir) terurut besar.
+fn scan_disk_tree(root: &Path) -> Vec<(PathBuf, u64, bool)> {
+    let mut rows: Vec<(PathBuf, u64, bool)> = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(root) {
+        for item in rd.flatten() {
+            let path = item.path();
+            let is_dir = item.file_type().map(|t| t.is_dir()).unwrap_or(false);
+            let bytes = if is_dir {
+                dir_size(&path).0
+            } else {
+                item.metadata().map(|m| m.len()).unwrap_or(0)
+            };
+            rows.push((path, bytes, is_dir));
+        }
+    }
+    rows.sort_by(|a, b| b.1.cmp(&a.1));
+    rows.truncate(40);
+    rows
 }
 
 fn settings_file() -> PathBuf { neo_config_dir().join("settings.txt") }
@@ -1511,6 +1675,7 @@ struct Neo {
     job: Option<Arc<JobShared>>,
     load_gen: u64,
     show_inspector: bool,
+    inspector_tab: u8,
     editing_path: bool,
     path_input: Entity<InputState>,
     tags: HashMap<PathBuf, String>,
@@ -1525,6 +1690,16 @@ struct Neo {
     bulk_open: bool,
     bulk_input: Entity<InputState>,
     quicklook: bool,
+    category_filter: Option<&'static str>,
+    tree_expanded: HashSet<PathBuf>,
+    crumb_menu: Option<PathBuf>,
+    disks: Vec<(PathBuf, u64, u64, u64)>,
+    analyzer: Option<Vec<(PathBuf, u64, bool)>>,
+    analyzer_loading: bool,
+    ai_open: bool,
+    ai_busy: bool,
+    ai_result: Option<String>,
+    ai_key_input: Entity<InputState>,
     settings_saved: String,
     watched: Arc<Mutex<PathBuf>>,
     _subs: Vec<Subscription>,
@@ -1551,6 +1726,7 @@ impl Neo {
             }
         });
         let bulk_input = cx.new(|cx| InputState::new(window, cx).placeholder("Awalan nama, mis. Foto"));
+        let ai_key_input = cx.new(|cx| InputState::new(window, cx).placeholder("Tempel API key (sk-…)"));
         let saved = load_settings();
         let set_bool = |k: &str, d: bool| saved.get(k).map(|v| v == "1").unwrap_or(d);
         let path_input = cx.new(|cx| InputState::new(window, cx).placeholder("Ketik jalur lalu Enter…"));
@@ -1615,6 +1791,7 @@ impl Neo {
             job: None,
             load_gen: 0,
             show_inspector: set_bool("inspector", true),
+            inspector_tab: 0,
             editing_path: false,
             path_input,
             tags: load_tags(),
@@ -1629,6 +1806,16 @@ impl Neo {
             bulk_open: false,
             bulk_input,
             quicklook: false,
+            category_filter: None,
+            tree_expanded: [PathBuf::from("::this-pc")].into_iter().collect(),
+            crumb_menu: None,
+            disks: Vec::new(),
+            analyzer: None,
+            analyzer_loading: false,
+            ai_open: false,
+            ai_busy: false,
+            ai_result: None,
+            ai_key_input,
             settings_saved: String::new(),
             watched: Arc::new(Mutex::new(start.clone())),
             _subs: vec![sub, palette_sub],
@@ -1693,6 +1880,7 @@ impl Neo {
             self.selected.clear();
             self.disk = disk_info(&home_dir());
             self.mounts = list_mounts();
+            self.disks = all_disks(&self.mounts);
             self.refresh_visible();
             return;
         }
@@ -1702,6 +1890,7 @@ impl Neo {
             self.selected.clear();
             self.disk = disk_info(&home_dir());
             self.mounts = list_mounts();
+            self.disks = all_disks(&self.mounts);
             self.refresh_visible();
             return;
         }
@@ -1712,6 +1901,7 @@ impl Neo {
         self.selected.clear();
         self.disk = disk_info(&self.cwd);
         self.mounts = list_mounts();
+        self.disks = all_disks(&self.mounts);
         self.refresh_visible();
     }
 
@@ -1778,6 +1968,7 @@ impl Neo {
                 neo.selected.clear();
                 neo.disk = disk_info(&neo.cwd);
                 neo.mounts = list_mounts();
+                neo.disks = all_disks(&neo.mounts);
                 neo.refresh_visible();
                 cx.notify();
             });
@@ -1790,6 +1981,8 @@ impl Neo {
             .filter(|(_, e)| self.recent_mode || self.tag_filter.is_some() || self.show_hidden || !e.name.starts_with('.'))
             .filter(|(_, e)| q.is_empty() || self.recursive
                 || e.name.to_ascii_lowercase().contains(&q))
+            .filter(|(_, e)| self.category_filter
+                .map(|c| category_of(e) == c).unwrap_or(true))
             .map(|(i, _)| i)
             .collect();
         let entries = &self.entries;
@@ -1830,7 +2023,7 @@ impl Neo {
 
     fn rebuild_grid_sizes(&mut self) {
         let rows = self.visible.len().div_ceil(self.grid_cols.max(1));
-        self.grid_sizes = Rc::new(vec![size(px(600.), px(116.)); rows]);
+        self.grid_sizes = Rc::new(vec![size(px(600.), px(104.)); rows]);
     }
 
 
@@ -1911,11 +2104,11 @@ impl Neo {
 
     fn add_bookmark(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if self.bookmarks.contains(&path) {
-            self.status_msg = Some(format!("{} sudah jadi bookmark", path.display()));
+            self.status_msg = Some(format!("{} sudah disematkan", path.display()));
         } else {
             self.bookmarks.push(path.clone());
             save_bookmarks(&self.bookmarks);
-            self.status_msg = Some(format!("Bookmark ditambah: {}", path.display()));
+            self.status_msg = Some(format!("Disematkan: {}", path.display()));
         }
         cx.notify();
     }
@@ -1923,7 +2116,7 @@ impl Neo {
     fn remove_bookmark(&mut self, path: &Path, cx: &mut Context<Self>) {
         self.bookmarks.retain(|p| p != path);
         save_bookmarks(&self.bookmarks);
-        self.status_msg = Some(format!("Bookmark dihapus: {}", path.display()));
+        self.status_msg = Some(format!("Sematan dihapus: {}", path.display()));
         cx.notify();
     }
 
@@ -2116,6 +2309,20 @@ impl Neo {
 
     fn do_delete_forever(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         self.confirm_delete = None;
+        #[cfg(windows)]
+        if paths.len() == 1 && paths[0] == trash_files_dir() {
+            let out = std::process::Command::new("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-Command",
+                       "Clear-RecycleBin -Force -ErrorAction SilentlyContinue"])
+                .output();
+            self.status_msg = Some(match out {
+                Ok(o) if o.status.success() => "Recycle Bin dikosongkan.".into(),
+                _ => "Gagal mengosongkan Recycle Bin.".into(),
+            });
+            self.reload();
+            cx.notify();
+            return;
+        }
         self.run_job("Menghapus permanen…".into(), false, move |job| {
             job.total.store(paths.len() as u64, Ordering::Relaxed);
             let mut n = 0;
@@ -2236,6 +2443,9 @@ impl Neo {
                 for (src, dst, video) in jobs {
                     if generate_thumb(&src, &dst, video) {
                         done.push((src, dst));
+                    } else if !video {
+                        // Windows tanpa ImageMagick: decode berkas gambar asli
+                        done.push((src.clone(), src));
                     }
                 }
                 done
@@ -2245,6 +2455,7 @@ impl Neo {
                     neo.thumbs_pending.remove(&src);
                     neo.thumbs.insert(src, dst);
                 }
+                neo.thumbs_pending.clear();
                 cx.notify();
             });
         }).detach();
@@ -2562,6 +2773,26 @@ impl Neo {
     }
 
     fn restore_trash(&mut self, cx: &mut Context<Self>) {
+        #[cfg(windows)]
+        {
+            let paths = self.selected_paths();
+            let list = paths.iter()
+                .map(|p| format!("'{}'", p.display().to_string().replace('\'', "''")))
+                .collect::<Vec<_>>().join(",");
+            let script = format!(
+                "$targets=@({list}); $sh=New-Object -ComObject Shell.Application;                  $bin=$sh.Namespace(10); $n=0; foreach($item in $bin.Items()){{                  if($targets -contains $item.Path){{ foreach($v in $item.Verbs()){{                  if($v.Name -match 'Restore|Pulihkan'){{ $v.DoIt(); $n++ }} }} }} }}; $n");
+            let out = std::process::Command::new("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-Command", &script]).output();
+            let n = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .unwrap_or_else(|_| "0".into());
+            self.status_msg = Some(format!("{n} berkas dipulihkan dari Recycle Bin."));
+            self.selected.clear();
+            self.reload();
+            cx.notify();
+            return;
+        }
+        #[cfg(not(windows))]
+        {
         let info_dir = trash_dir().join("info");
         let mut restored = 0;
         for path in self.selected_paths() {
@@ -2592,6 +2823,65 @@ impl Neo {
         self.selected.clear();
         self.reload();
         cx.notify();
+        }
+    }
+
+    fn open_disk_analyzer(&mut self, cx: &mut Context<Self>) {
+        self.analyzer = None;
+        self.analyzer_loading = true;
+        let root = self.cwd.clone();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let rows = cx.background_spawn(async move { scan_disk_tree(&root) }).await;
+            let _ = this.update(cx, |neo, cx| {
+                neo.analyzer = Some(rows);
+                neo.analyzer_loading = false;
+                cx.notify();
+            });
+        }).detach();
+    }
+
+    fn run_ai(&mut self, cx: &mut Context<Self>) {
+        let target = self.selected_entry();
+        let (name, detail) = match &target {
+            Some(e) if e.is_dir => {
+                let names: Vec<String> = std::fs::read_dir(&e.path)
+                    .map(|rd| rd.flatten().take(60)
+                        .map(|i| i.file_name().to_string_lossy().into_owned()).collect())
+                    .unwrap_or_default();
+                (e.name.clone(), format!("Folder berisi: {}", names.join(", ")))
+            }
+            Some(e) => {
+                let preview = if e.size < 2_000_000 {
+                    text_preview_n(&e.path, 60).unwrap_or_default()
+                } else { String::new() };
+                (e.name.clone(), format!("Jenis {}, ukuran {}. Isi awal:\n{}",
+                    e.kind, fmt_size(e.size), preview))
+            }
+            None => {
+                let names: Vec<String> = self.entries.iter().take(60)
+                    .map(|e| e.name.clone()).collect();
+                (self.cwd.display().to_string(),
+                 format!("Folder aktif berisi: {}", names.join(", ")))
+            }
+        };
+        let prompt = format!(
+            "Analisis berkas/folder bernama {name}. {detail}\n             Beri: 1) ringkasan singkat, 2) saran nama yang lebih rapi bila perlu,              3) saran pengorganisasian folder. Jangan mengarang isi yang tidak diberikan.");
+        self.ai_open = true;
+        self.ai_busy = true;
+        self.ai_result = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_spawn(async move { ai_ask(&prompt) }).await;
+            let _ = this.update(cx, |neo, cx| {
+                neo.ai_busy = false;
+                neo.ai_result = Some(match result {
+                    Ok(text) => text,
+                    Err(e) => e,
+                });
+                cx.notify();
+            });
+        }).detach();
     }
 
     fn apply_bulk_rename(&mut self, cx: &mut Context<Self>) {
@@ -2644,6 +2934,8 @@ impl Neo {
             "properties" => self.show_properties(cx),
             "compress-zip" => self.compress(false, cx),
             "recursive" => { self.recursive = !self.recursive; self.on_query_changed(cx); }
+            "disk-analyzer" => self.open_disk_analyzer(cx),
+            "ai" => self.run_ai(cx),
             _ => cx.notify(),
         }
     }
@@ -2757,6 +3049,14 @@ impl Neo {
             }
             MenuAction::RestoreTrash => self.restore_trash(cx),
             MenuAction::EmptyTrash => {
+                #[cfg(windows)]
+                {
+                    self.confirm_delete = Some(vec![trash_files_dir()]);
+                    cx.notify();
+                    return;
+                }
+                #[cfg(not(windows))]
+                {
                 let trash = trash_files_dir();
                 let paths: Vec<PathBuf> = std::fs::read_dir(&trash)
                     .map(|rd| rd.flatten().map(|e| e.path()).collect())
@@ -2765,6 +3065,7 @@ impl Neo {
                     self.confirm_delete = Some(paths);
                 }
                 cx.notify();
+                }
             }
             MenuAction::Checksum => {
                 if let Some(e) = self.selected_entry().filter(|e| !e.is_dir) {
@@ -2787,6 +3088,8 @@ impl Neo {
                 cx.notify();
             }
             MenuAction::QuickLook => { self.quicklook = true; cx.notify(); }
+            MenuAction::DiskAnalyzer => self.open_disk_analyzer(cx),
+            MenuAction::AiAsk => self.run_ai(cx),
             MenuAction::SelectAll => {
                 self.selected = self.visible.iter().map(|&i| self.entries[i].path.clone()).collect();
                 cx.notify();
@@ -2873,23 +3176,23 @@ impl Neo {
         let halo = if selected { rgb(theme().sel_bg) } else { rgb(theme().surface) };
         let thumb = self.thumbs.get(&entry.path).cloned();
         let el = div().id(SharedString::from(format!("tile-{}", entry.path.display())))
-            .flex_none().w(px(tile_w)).h(px(112.))
+            .flex_none().w(px(tile_w)).h(px(100.))
             .flex().flex_col().items_center().justify_start().gap_1p5().px_1().py_2()
             .rounded(px(12.)).cursor_pointer()
             .border_1().border_color(rgba(0x00000000))
-            .when(selected, |d| d.bg(sel_bg()).border_color(sel_border()))
-            .when(!selected, |d| d.hover(|s| s.bg(container_low())))
+            .when(selected, |d| d.bg(sel_bg()).border_color(rgba((theme().accent << 8) | 0x4d)))
+            .when(!selected, |d| d.hover(|s| s.bg(rgba((theme().sel_bg << 8) | 0x66))))
             .when(self.is_cut(&entry.path), |d| d.opacity(0.45))
             .child(match thumb {
                 Some(t) => anim_fade_slide(
-                    div().child(neo_image_thumbnail(PathBufSource(t.clone()), 48.)),
+                    div().child(neo_image_thumbnail(PathBufSource(t.clone()), 44.)),
                     format!("thumb-{}", t.display()), 200, 0., 0.,
                 ),
-                None => entry_icon(entry, 48., halo),
+                None => entry_icon(entry, 44., halo),
             })
             .child(
-                div().w_full().max_w(px(112.)).text_center().max_h(px(34.)).overflow_hidden()
-                    .text_size(px(12.)).line_height(px(15.))
+                div().w_full().max_w(px(100.)).text_center().max_h(px(34.)).overflow_hidden()
+                    .text_size(px(13.)).line_height(px(16.))
                     .when(selected, |d| d.font_weight(FontWeight::SEMIBOLD)
                         .text_color(sel_text()))
                     .when(!selected, |d| d.text_color(on_surface()))
@@ -2959,7 +3262,7 @@ impl Neo {
     let sidebar = div()
         .flex_none().w(px(240.)).h_full()
         .flex().flex_col().gap_4().px_3().pt_4().pb_3()
-        .bg(sidebar_bg())
+        .bg(sidebar_bg()).border_r_1().border_color(outline())
         .child(
             div().id("sidebar-scroll").flex_1().min_h_0().overflow_y_scroll()
                 .flex().flex_col().gap_3()
@@ -2999,12 +3302,15 @@ impl Neo {
                     div().flex().flex_col().gap_0p5()
                         .child(section_label("Lokasi"))
                         .children(locations.into_iter().map(|(label, ic, path, removable)| {
+                            let disk = self.disks.iter()
+                                .find(|(dp, _, _, _)| dp == &path).cloned();
                             let active = self.cwd == path;
                             let target = path.clone();
                             let drop_target = path.clone();
                             let drop_target2 = path.clone();
                             let eject_path = path.clone();
-                            sidebar_item(format!("loc-{label}"), ic, label, active, on_variant())
+                            div().flex().flex_col().gap_0p5()
+                                .child(sidebar_item(format!("loc-{label}"), ic, label, active, on_variant())
                                 .drag_over::<DraggedFiles>(|style, _, _, _| style.bg(primary_container()))
                                 .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(primary_container()))
                                 .on_drop(cx.listener(move |this, drag: &DraggedFiles, _, cx| {
@@ -3016,6 +3322,14 @@ impl Neo {
                                 }))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.navigate(target.clone(), cx)
+                                }))
+                                .children(disk.clone().map(|(_, total_b, used_b, avail_b)| {
+                                    div().ml_auto().child(mono_text(
+                                        if active && total_b > 0 {
+                                            format!("{}%", (used_b as f64 * 100.0 / total_b as f64).round() as u64)
+                                        } else {
+                                            fmt_size(avail_b)
+                                        }, 11., on_variant()))
                                 }))
                                 .when(removable, |d| d.child(
                                     div().id(SharedString::from(format!("eject-{}", eject_path.display())))
@@ -3037,12 +3351,24 @@ impl Neo {
                                             this.mounts = list_mounts();
                                             cx.notify();
                                         })),
-                                ))
+                                )))
+                                .children(if active { disk } else { None }.map(|(_, total_b, used_b, _avail_b)| {
+                                    let frac = if total_b > 0 {
+                                        used_b as f32 / total_b as f32
+                                    } else { 0.0 };
+                                    div().flex().flex_col().gap_0p5().px_2p5().pb_1()
+                                        .child(div().w_full().h(px(4.)).rounded_full()
+                                            .bg(container_high()).overflow_hidden()
+                                            .child(div().h_full().rounded_full()
+                                                .bg(if frac > 0.9 { rgb(0xff3b30).into() } else { primary() })
+                                                .w(relative(frac.min(1.0)))))
+
+                                }))
                         })),
                 )
                 .child(
                     div().flex().flex_col().gap_0p5()
-                        .child(section_label("Bookmark"))
+                        .child(section_label("Disematkan"))
                         .children(self.bookmarks.clone().into_iter()
                             .filter(|path| !self.mounts.iter().any(|m| &m.path == path))
                             .map(|path| {
@@ -3079,9 +3405,115 @@ impl Neo {
                         }))
                         .when(self.bookmarks.iter().all(|path| self.mounts.iter().any(|m| &m.path == path)), |d| d.child(
                             div().px_2().py_1().text_size(px(12.)).text_color(on_variant())
-                                .child("Ctrl+D untuk menambah"),
+                                .child("Ctrl+D untuk menyematkan"),
                         )),
                 )
+                .child({
+                    // Struktur gaya Windows Explorer: This PC > folder khusus + drive,
+                    // expand hanya subfolder (nav pane Explorer tidak menampilkan file)
+                    let mut rows: Vec<(PathBuf, String, IconName, usize, bool)> = Vec::new();
+                    fn walk(dir: &Path, depth: usize,
+                            expanded: &HashSet<PathBuf>, show_hidden: bool,
+                            out: &mut Vec<(PathBuf, String, IconName, usize, bool)>) {
+                        if depth > 6 || out.len() > 400 { return; }
+                        let Ok(rd) = std::fs::read_dir(dir) else { return };
+                        let mut items: Vec<(PathBuf, String)> = rd.flatten()
+                            .filter_map(|i| {
+                                let name = i.file_name().to_string_lossy().into_owned();
+                                if !show_hidden && name.starts_with('.') { return None; }
+                                if !i.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                                    return None;
+                                }
+                                Some((i.path(), name))
+                            }).collect();
+                        items.sort_by(|a, b| cmp_natural(&a.1, &b.1));
+                        for (path, name) in items.into_iter().take(80) {
+                            out.push((path.clone(), name, IconName::Folder, depth, true));
+                            if expanded.contains(&path) {
+                                walk(&path, depth + 1, expanded, show_hidden, out);
+                            }
+                        }
+                    }
+                    let this_pc = PathBuf::from("::this-pc");
+                    rows.push((this_pc.clone(), "This PC".into(), IconName::Monitor, 0, false));
+                    if self.tree_expanded.contains(&this_pc) {
+                        let specials: [(&str, &str, IconName); 6] = [
+                            ("Desktop", "Desktop", IconName::Monitor),
+                            ("Documents", "Documents", IconName::FileText),
+                            ("Downloads", "Downloads", IconName::CircleArrowDown),
+                            ("Music", "Music", IconName::Music),
+                            ("Pictures", "Pictures", IconName::Image),
+                            ("Videos", "Videos", IconName::Film),
+                        ];
+                        for (dir_name, label, ic) in specials {
+                            let path = home.join(dir_name);
+                            if path.is_dir() {
+                                rows.push((path.clone(), label.into(), ic, 1, true));
+                                if self.tree_expanded.contains(&path) {
+                                    walk(&path, 2, &self.tree_expanded,
+                                         self.show_hidden, &mut rows);
+                                }
+                            }
+                        }
+                        for m in &self.mounts {
+                            rows.push((m.path.clone(), m.label.clone(),
+                                       IconName::HardDrive, 1, true));
+                            if self.tree_expanded.contains(&m.path) {
+                                walk(&m.path, 2, &self.tree_expanded,
+                                     self.show_hidden, &mut rows);
+                            }
+                        }
+                    }
+                    div().flex().flex_col().gap_0p5()
+                        .child(section_label("Struktur"))
+                        .children(rows.into_iter().map(|(path, name, ic, depth, navigable)| {
+                            let expanded = self.tree_expanded.contains(&path);
+                            let active = navigable && self.cwd == path;
+                            let toggle_path = path.clone();
+                            let click_path = path.clone();
+                            div().id(SharedString::from(format!("tree-{}", path.display())))
+                                .flex().items_center().gap_1()
+                                .pl(px(8. + depth as f32 * 14.)).pr_2().py_0p5()
+                                .rounded(px(6.)).cursor_pointer()
+                                .when(active, |d| d.bg(primary_container()))
+                                .when(!active, |d| d.hover(|st| st.bg(container_low())))
+                                .child(
+                                    div().id(SharedString::from(format!("tree-t-{}", path.display())))
+                                        .size(px(16.)).flex().items_center().justify_center()
+                                        .rounded(px(4.)).hover(|st| st.bg(container_high()))
+                                        .child(icon(
+                                            if expanded { IconName::ChevronDown }
+                                            else { IconName::ChevronRight },
+                                            12., on_variant()))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            if !this.tree_expanded.remove(&toggle_path) {
+                                                this.tree_expanded.insert(toggle_path.clone());
+                                            }
+                                            cx.notify();
+                                        })))
+                                .child(icon(ic, 14.,
+                                    if depth == 0 { primary() } else { folder_blue() }))
+                                .child(div().flex_1().min_w_0().truncate()
+                                    .text_size(px(12.))
+                                    .when(depth == 0, |d| d.font_weight(FontWeight::SEMIBOLD))
+                                    .text_color(if active || depth == 0 {
+                                        on_surface()
+                                    } else { on_variant() })
+                                    .child(name))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if navigable {
+                                        this.tree_expanded.insert(click_path.clone());
+                                        this.navigate(click_path.clone(), cx);
+                                    } else {
+                                        if !this.tree_expanded.remove(&click_path) {
+                                            this.tree_expanded.insert(click_path.clone());
+                                        }
+                                        cx.notify();
+                                    }
+                                }))
+                        }))
+                })
                 .child(
                     div().flex().flex_col().gap_0p5()
                         .child(section_label("Tag"))
@@ -3118,15 +3550,28 @@ impl Neo {
     // ---------------------------------------------------------- toolbar
     let mut crumbs: Vec<(String, PathBuf)> = Vec::new();
     {
-        let mut acc = PathBuf::from("/");
-        for comp in self.cwd.components().skip(1) {
-            acc.push(comp);
-            crumbs.push((comp.as_os_str().to_string_lossy().into_owned(), acc.clone()));
+        let mut acc = PathBuf::new();
+        for comp in self.cwd.components() {
+            acc.push(comp.as_os_str());
+            let label = comp.as_os_str().to_string_lossy().into_owned();
+            if label == "/" || label == "\\" { continue; }
+            crumbs.push((label.trim_end_matches('\\').to_string(), acc.clone()));
+        }
+        if crumbs.is_empty() {
+            let label = self.mounts.iter().find(|m| m.path == self.cwd)
+                .map(|m| m.label.clone()).unwrap_or_else(|| "/".into());
+            crumbs.push((label, self.cwd.clone()));
+        }
+        if crumbs.len() > 5 {
+            let tail = crumbs.split_off(crumbs.len() - 4);
+            crumbs = vec![("…".into(), tail[0].1.parent()
+                .map(|p| p.to_path_buf()).unwrap_or_else(|| tail[0].1.clone()))];
+            crumbs.extend(tail);
         }
     }
     let divider = || div().w(px(1.)).h(px(16.)).bg(outline()).flex_none();
     let tool_btn = |id: &'static str, ic: IconName, active: bool| {
-        div().id(id).size(px(30.)).rounded(px(6.))
+        div().id(id).size(px(32.)).rounded(px(6.))
             .flex().items_center().justify_center().cursor_pointer()
             .when(active, |d| d.bg(primary_container()))
             .hover(|s| s.bg(container_low()))
@@ -3136,7 +3581,7 @@ impl Neo {
         div().id(SharedString::from(format!("{id}-{active}")))
             .flex().items_center().gap_1p5().px_2p5().py_1().rounded(px(6.))
             .cursor_pointer()
-            .when(active, |d| d.bg(surface()).shadow_sm())
+            .when(active, |d| d.bg(card()).shadow_sm())
             .when(!active, |d| d.hover(|s| s.bg(container_high())))
             .child(icon(ic, 15., if active { on_surface() } else { on_variant() }))
             .child(div().text_size(px(12.))
@@ -3160,12 +3605,13 @@ impl Neo {
             .into_any_element()
     } else {
         div().id("breadcrumb")
-            .flex_1().min_w_0().flex().items_center().gap_1().px_2().py_1()
-            .rounded(px(6.)).overflow_hidden().cursor_text()
-            .hover(|s| s.bg(container_low()))
+            .flex_1().min_w_0().flex().items_center().gap_1().px_2p5().py_1p5()
+            .rounded(px(8.)).overflow_hidden().cursor_text()
+            .bg(card()).border_1().border_color(outline())
             .child(icon(IconName::House, 14., on_variant()))
             .children(crumbs.into_iter().enumerate().map(|(i, (label, path))| {
                 let last = path == self.cwd;
+                let dd_path = path.clone();
                 div().flex().items_center().gap_1()
                     .when(i > 0, |d| d.child(icon(IconName::ChevronRight, 12., on_variant())))
                     .child(
@@ -3182,6 +3628,21 @@ impl Neo {
                                 this.navigate(path.clone(), cx);
                             })),
                     )
+                    .child(
+                        div().id(SharedString::from(format!("crumb-dd-{i}")))
+                            .p_0p5().rounded(px(4.)).cursor_pointer()
+                            .hover(|s| s.bg(container_high()))
+                            .child(icon(IconName::ChevronDown, 11., on_variant()))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.crumb_menu = if this.crumb_menu.as_ref() == Some(&dd_path) {
+                                    None
+                                } else {
+                                    Some(dd_path.clone())
+                                };
+                                cx.notify();
+                            })),
+                    )
             }))
             .on_click(cx.listener(|this, _, window, cx| {
                 this.editing_path = true;
@@ -3196,17 +3657,17 @@ impl Neo {
     };
 
     let toolbar = div()
-        .flex_none().h(px(48.)).flex().items_center().gap_2().px_4()
-        .bg(sidebar_bg())
+        .flex_none().h(px(52.)).flex().items_center().justify_between().gap_2().px_4()
+        .bg(sidebar_bg()).border_b_1().border_color(outline())
         .child(tool_btn("settings-btn", IconName::Settings, self.settings_open)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.settings_open = !this.settings_open;
                 cx.notify();
             })))
         .child(
-            div().id("toggle-sidebar").size(px(28.)).rounded(px(6.))
+            div().id("toggle-sidebar").size(px(32.)).rounded(px(6.))
                 .flex().items_center().justify_center().cursor_pointer()
-                .when(self.show_sidebar, |d| d.bg(primary_container()))
+                .when(self.show_sidebar, |d| d.bg(sel_bg()))
                 .hover(|st| st.bg(container_low()))
                 .child(
                     div().w(px(17.)).h(px(15.)).rounded(px(3.))
@@ -3218,6 +3679,7 @@ impl Neo {
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
         )
+        .child(divider())
         .child(
             div().id("nav-back").size(px(28.)).rounded(px(6.))
                 .flex().items_center().justify_center()
@@ -3243,7 +3705,7 @@ impl Neo {
         .child(divider())
         .child(
             div().flex().items_center().gap_0p5().p_0p5().rounded(px(8.))
-                .bg(container_high())
+                .bg(container_low())
                 .child(seg("view-grid", IconName::LayoutGrid, "Ikon", self.view == ViewMode::Grid)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.view = ViewMode::Grid; cx.notify();
@@ -3257,7 +3719,7 @@ impl Neo {
             div().id("sort-btn")
                 .flex().items_center().gap_1p5().px_2p5().py_1p5().rounded(px(6.))
                 .cursor_pointer().hover(|s| s.bg(container_low()))
-                .border_1().border_color(outline())
+                .bg(card()).border_1().border_color(outline())
                 .child(icon(IconName::ArrowUpDown, 14., on_variant()))
                 .child(div().text_size(px(12.)).text_color(on_surface())
                     .child(self.sort.label()))
@@ -3270,8 +3732,8 @@ impl Neo {
                 })),
         )
         .child(
-            div().w(px(230.)).h(px(30.)).flex_none().flex().items_center().gap_1()
-                .px_2().rounded(px(6.)).bg(container_low())
+            div().w(px(230.)).h(px(32.)).flex_none().flex().items_center().gap_1()
+                .px_2().rounded(px(8.)).bg(card())
                 .border_1().border_color(outline())
                 .child(icon(IconName::Search, 15., on_variant()))
                 .child(div().flex_1().min_w_0().child(Input::new(&self.search).appearance(false)))
@@ -3320,7 +3782,7 @@ impl Neo {
                 range.map(|row| {
                     let start = row * cols;
                     let end = (start + cols).min(this.visible.len());
-                    div().w_full().h(px(116.)).px_3()
+                    div().w_full().h(px(104.)).px_2()
                         .flex().items_start().gap_1()
                         .children((start..end).map(|vi| {
                             let entry = this.entries[this.visible[vi]].clone();
@@ -3393,14 +3855,36 @@ impl Neo {
             .into_any_element()
     };
 
-    body
+    let chips = div().flex_none().flex().items_center().gap_1p5().px_3().py_2()
+        .children([None, Some("Gambar"), Some("Video"), Some("Audio"),
+                   Some("Dokumen"), Some("Arsip"), Some("Kode"), Some("Folder")]
+            .into_iter().map(|cat| {
+                let active = self.category_filter == cat;
+                div().id(SharedString::from(format!("chip-{}", cat.unwrap_or("Semua"))))
+                    .px_2p5().py_1().rounded_full().cursor_pointer()
+                    .when(active, |d| d.bg(primary()))
+                    .when(!active, |d| d.bg(card()).border_1().border_color(outline())
+                        .hover(|st| st.bg(container_low())))
+                    .text_size(px(11.))
+                    .when(active, |d| d.font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(0xffffff)))
+                    .when(!active, |d| d.text_color(on_variant()))
+                    .child(cat.unwrap_or("Semua"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.category_filter = cat;
+                        this.refresh_visible();
+                        cx.notify();
+                    }))
+            }))
+        .child(div().ml_auto().child(mono_text(
+            format!("{} item", self.visible.len()), 12., on_variant())));
+    div().flex_1().min_h_0().flex().flex_col().child(chips).child(body)
+        .into_any_element()
     }
 
     fn render_inspector(&mut self, cx: &mut Context<Self>) -> AnyElement {
     let home = home_dir();
     let total = self.visible.len();
-    let title = if let Some(tag) = &self.tag_filter { format!("Tag: {tag}") } else if self.recent_mode { "Terbaru".into() } else if self.cwd == home { user_name() } else { self.cwd.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "/".into()) };
-    // -------------------------------------------------------- inspector
     let sel = self.selected_entry();
     if let Some(entry) = &sel {
         if entry.is_dir && self.props_size_for.as_ref() != Some(&entry.path) {
@@ -3417,170 +3901,289 @@ impl Neo {
         }
     }
     let shown = sel.clone().or_else(|| entry_of(self.cwd.clone()));
-    let inspector = div()
-        .flex_none().w(px(240.)).h_full()
-        .bg(container_low())
-        .child(
-            div().id("inspector-scroll").size_full().overflow_y_scroll()
-                .flex().flex_col().gap_3().p_4()
-                .children(shown.as_ref().map(|entry| {
-                    let thumb = self.thumbs.get(&entry.path).cloned();
-                    let subtitle = if entry.is_dir {
-                        match self.props_size {
-                            Some((_, count))
-                                if sel.is_some()
-                                    && self.props_size_for.as_ref() == Some(&entry.path) =>
-                                format!("Folder • {count} item"),
-                            _ if sel.is_none() => format!("Folder • {total} item"),
-                            _ => "Folder".to_string(),
-                        }
-                    } else {
-                        format!("{} • {}", entry.kind, fmt_size(entry.size))
-                    };
-                    let preview_text = if !entry.is_dir && entry.size < 2_000_000 {
-                        text_preview(&entry.path)
-                    } else {
-                        None
-                    };
-                    div().flex().flex_col().gap_3()
-                        .child(div().flex().justify_center().child(match thumb {
-                            Some(t) => neo_image_thumbnail(PathBufSource(t), 110.)
+    let tab = self.inspector_tab;
+    let tabs = div().flex_none().flex().gap_0p5().p_0p5().rounded(px(8.)).bg(container_low())
+        .children([(0u8, "Info"), (1, "AI & Disk"), (2, "Izin")].into_iter().map(|(ix, label)| {
+            let active = tab == ix;
+            div().id(SharedString::from(format!("insp-tab-{ix}")))
+                .flex_1().flex().items_center().justify_center().py_1p5()
+                .rounded(px(6.)).cursor_pointer()
+                .when(active, |d| d.bg(card()).shadow_sm())
+                .when(!active, |d| d.hover(|s| s.bg(container_high())))
+                .text_size(px(12.))
+                .when(active, |d| d.font_weight(FontWeight::SEMIBOLD).text_color(on_surface()))
+                .when(!active, |d| d.text_color(on_variant()))
+                .child(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.inspector_tab = ix;
+                    cx.notify();
+                }))
+        }));
+
+    let content: AnyElement = match (tab, shown.as_ref()) {
+        (1, _) => {
+            let (used_b, avail_b, total_b) = self.disk.as_ref()
+                .map(|(_, t, u, a)| (*u, *a, *t)).unwrap_or((0, 0, 0));
+            let frac = if total_b > 0 { used_b as f32 / total_b as f32 } else { 0.0 };
+            div().flex().flex_col().gap_3()
+                .child(div().p_3().rounded(px(10.)).bg(card())
+                    .border_1().border_color(outline())
+                    .flex().flex_col().gap_2()
+                    .child(section_label("Penyimpanan"))
+                    .child(div().w_full().h(px(6.)).rounded_full().bg(container_high())
+                        .overflow_hidden()
+                        .child(div().h_full().rounded_full().bg(primary())
+                            .w(relative(frac.min(1.0)))))
+                    .child(mono_text(format!("{} terpakai • {} bebas",
+                        fmt_size(used_b), fmt_size(avail_b)), 12., on_variant())))
+                .child(div().id("insp-ai2")
+                    .flex().items_center().justify_center().gap_2()
+                    .px_3().py_2p5().rounded(px(8.)).cursor_pointer()
+                    .bg(primary()).hover(|s| s.bg(rgb(0x004999)))
+                    .child(icon(IconName::Zap, 15., rgb(0xffffff).into()))
+                    .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(0xffffff)).child("Tanya AI"))
+                    .on_click(cx.listener(|this, _, _, cx| this.run_ai(cx))))
+                .child(div().id("insp-analyzer2")
+                    .flex().items_center().justify_center().gap_2()
+                    .px_3().py_2p5().rounded(px(8.)).cursor_pointer()
+                    .bg(card()).border_1().border_color(outline())
+                    .hover(|s| s.bg(container_low()))
+                    .child(icon(IconName::HardDrive, 15., on_surface()))
+                    .child(div().text_size(px(12.)).font_weight(FontWeight::MEDIUM)
+                        .text_color(on_surface()).child("Analisis Disk"))
+                    .on_click(cx.listener(|this, _, _, cx| this.open_disk_analyzer(cx))))
+                .children(self.ai_result.clone().map(|r| {
+                    div().p_3().rounded(px(10.)).bg(card())
+                        .border_1().border_color(outline())
+                        .text_size(px(12.)).text_color(on_variant())
+                        .child(r.chars().take(600).collect::<String>())
+                }))
+                .into_any_element()
+        }
+        (2, Some(entry)) => {
+            let mode = entry.mode;
+            let summary = |shift: u32| -> String {
+                if mode == 0 { return "Tidak tersedia".into(); }
+                let bits = (mode >> shift) & 0o7;
+                let mut parts = Vec::new();
+                if bits & 0o4 != 0 { parts.push("Baca"); }
+                if bits & 0o2 != 0 { parts.push("Tulis"); }
+                if bits & 0o1 != 0 { parts.push("Eksekusi"); }
+                if parts.is_empty() { "—".into() } else { parts.join(", ") }
+            };
+            div().flex().flex_col().gap_3()
+                .child(div().rounded(px(10.)).bg(card())
+                    .border_1().border_color(outline()).overflow_hidden()
+                    .flex().flex_col()
+                    .child(info_row("Pemilik", summary(6)))
+                    .child(div().h(px(1.)).bg(outline()))
+                    .child(info_row("Grup", summary(3)))
+                    .child(div().h(px(1.)).bg(outline()))
+                    .child(info_row("Lainnya", summary(0))))
+                .when(mode != 0, |d| d.child(
+                    div().p_3().rounded(px(10.)).bg(card())
+                        .border_1().border_color(outline())
+                        .child(mono_text(format!("{} ({:04o})",
+                            fmt_perm(mode, entry.is_dir), mode & 0o7777),
+                            12., on_surface()))))
+                .when(mode == 0, |d| d.child(
+                    div().text_size(px(12.)).text_color(on_variant())
+                        .child("Izin POSIX tidak tersedia di platform ini.")))
+                .into_any_element()
+        }
+        (_, Some(entry)) => {
+            let thumb = self.thumbs.get(&entry.path).cloned();
+            let hero_path = entry.path.display().to_string();
+            let kind = if entry.is_dir && entry.path == home {
+                "Direktori Pengguna".to_string()
+            } else if entry.is_dir {
+                match self.props_size {
+                    Some((_, count)) if sel.is_some()
+                        && self.props_size_for.as_ref() == Some(&entry.path) =>
+                        format!("Folder • {count} item"),
+                    _ if sel.is_none() => format!("Folder • {total} item"),
+                    _ => "Folder".to_string(),
+                }
+            } else {
+                format!("{} • {}", entry.kind, fmt_size(entry.size))
+            };
+            let preview_text = if !entry.is_dir && entry.size < 2_000_000 {
+                text_preview(&entry.path)
+            } else { None };
+            let ai_label = if entry.is_dir {
+                "Tanya AI tentang folder ini"
+            } else { "Tanya AI tentang berkas ini" };
+            div().flex().flex_col().gap_3()
+                .child(div().p_3().rounded(px(10.)).bg(card())
+                    .border_1().border_color(outline())
+                    .flex().items_center().gap_3()
+                    .child(div().size(px(44.)).flex_none().rounded(px(8.)).bg(sel_bg())
+                        .flex().items_center().justify_center()
+                        .child(match thumb {
+                            Some(t) => neo_image_thumbnail(PathBufSource(t), 36.)
                                 .into_any_element(),
-                            None => entry_icon(entry, 60., rgb(0xf5f5f7)),
+                            None => entry_icon(entry, 34., rgb(theme().sel_bg)),
                         }))
-                        .child(div().text_center().text_size(px(14.))
+                    .child(div().flex_1().min_w_0().flex().flex_col().gap_0p5()
+                        .child(div().truncate().text_size(px(13.))
                             .font_weight(FontWeight::SEMIBOLD).text_color(on_surface())
-                            .child(if sel.is_none() { title.clone() } else { entry.name.clone() }))
-                        .child(div().text_center().text_size(px(12.))
-                            .text_color(on_variant()).child(subtitle))
-                        .children(preview_text.map(|text| {
-                            div().p_2().rounded(px(8.)).bg(surface())
-                                .border_1().border_color(outline())
-                                .text_size(px(11.)).text_color(on_variant())
-                                .child(text)
-                        }))
-                        .child(div().h(px(1.)).bg(rgba(0xd2d2d799)))
-                        .child(section_label("Informasi"))
-                        .child(info_row("Diubah", fmt_time(entry.modified)))
-                        .when(entry.mode != 0, |d| d.child(info_row(
-                            "Izin POSIX",
-                            format!("{} ({:04o})",
-                                fmt_perm(entry.mode, entry.is_dir), entry.mode & 0o7777),
-                        )))
-                        .child(info_row("Pemilik",
-                            format!("{0}:{0}", user_name())))
-                        .children(if entry.is_symlink {
-                            let target = std::fs::read_link(&entry.path)
-                                .map(|t| t.display().to_string())
-                                .unwrap_or_else(|_| "—".into());
-                            vec![info_row("Target", target)]
-                        } else {
-                            Vec::new()
-                        })
-                        .children(if entry.is_dir && sel.is_some() {
-                            vec![info_row("Isi", match self.props_size {
+                            .child(hero_path))
+                        .child(div().truncate().text_size(px(12.))
+                            .text_color(on_variant()).child(kind))))
+                .children(preview_text.map(|text| {
+                    div().p_2().rounded(px(8.)).bg(card())
+                        .border_1().border_color(outline())
+                        .text_size(px(11.)).text_color(on_variant()).child(text)
+                }))
+                .child(div().flex().gap_2()
+                    .child(div().id("insp-terminal").flex_1()
+                        .flex().flex_col().items_center().justify_center().gap_1()
+                        .py_2().rounded(px(8.)).cursor_pointer()
+                        .bg(card()).border_1().border_color(outline())
+                        .hover(|s| s.bg(container_low()))
+                        .child(icon(IconName::Terminal, 16., on_surface()))
+                        .child(div().text_size(px(11.)).text_color(on_surface())
+                            .child("Terminal"))
+                        .on_click(cx.listener(|this, _, _, _cx| {
+                            let dir = this.selected_entry()
+                                .filter(|e| e.is_dir).map(|e| e.path)
+                                .unwrap_or_else(|| this.cwd.clone());
+                            open_terminal(&dir);
+                        })))
+                    .child(div().id("insp-copy-path").flex_1()
+                        .flex().flex_col().items_center().justify_center().gap_1()
+                        .py_2().rounded(px(8.)).cursor_pointer()
+                        .bg(card()).border_1().border_color(outline())
+                        .hover(|s| s.bg(container_low()))
+                        .child(icon(IconName::Link, 16., on_surface()))
+                        .child(div().text_size(px(11.)).text_color(on_surface())
+                            .child(if self.copied_feedback { "Tersalin" } else { "Salin" }))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let path = this.selected_entry()
+                                .map(|e| e.path)
+                                .unwrap_or_else(|| this.cwd.clone());
+                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                path.display().to_string()));
+                            this.status_msg =
+                                Some(format!("Jalur {} disalin.", path.display()));
+                            this.copied_feedback = true;
+                            cx.notify();
+                            cx.spawn(async move |this, cx| {
+                                cx.background_spawn(async {
+                                    std::thread::sleep(
+                                        std::time::Duration::from_millis(1500));
+                                }).await;
+                                let _ = this.update(cx, |neo, cx| {
+                                    neo.copied_feedback = false;
+                                    cx.notify();
+                                });
+                            }).detach();
+                        })))
+                    .child(div().id("insp-analyzer").flex_1()
+                        .flex().flex_col().items_center().justify_center().gap_1()
+                        .py_2().rounded(px(8.)).cursor_pointer()
+                        .bg(card()).border_1().border_color(outline())
+                        .hover(|s| s.bg(container_low()))
+                        .child(icon(IconName::HardDrive, 16., on_surface()))
+                        .child(div().text_size(px(11.)).text_color(on_surface())
+                            .child("Analisis"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.open_disk_analyzer(cx)
+                        }))))
+                .child(div().id("insp-ai")
+                    .flex().items_center().justify_center().gap_2()
+                    .px_3().py_2p5().rounded(px(8.)).cursor_pointer()
+                    .bg(primary()).hover(|s| s.bg(rgb(0x004999)))
+                    .child(icon(IconName::Zap, 15., rgb(0xffffff).into()))
+                    .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(0xffffff)).child(ai_label))
+                    .on_click(cx.listener(|this, _, _, cx| this.run_ai(cx))))
+                .child(div().rounded(px(10.)).bg(card())
+                    .border_1().border_color(outline()).overflow_hidden()
+                    .flex().flex_col()
+                    .child(info_row("Diubah", fmt_time(entry.modified)))
+                    .child(div().h(px(1.)).bg(outline()))
+                    .child(div().flex().items_center().justify_between().gap_2().px_3().py_2()
+                        .child(div().text_size(px(12.)).text_color(on_variant())
+                            .child("Izin POSIX"))
+                        .child(mono_text(
+                            if entry.mode != 0 {
+                                format!("{} ({:04o})",
+                                    fmt_perm(entry.mode, entry.is_dir),
+                                    entry.mode & 0o7777)
+                            } else { "—".into() }, 12., on_surface())))
+                    .child(div().h(px(1.)).bg(outline()))
+                    .child(div().flex().items_center().justify_between().gap_2().px_3().py_2()
+                        .child(div().text_size(px(12.)).text_color(on_variant())
+                            .child("Pemilik"))
+                        .child(mono_text(format!("{0}:{0}", user_name()), 12., on_surface())))
+                    .children(if entry.is_symlink {
+                        let target = std::fs::read_link(&entry.path)
+                            .map(|t| t.display().to_string())
+                            .unwrap_or_else(|_| "—".into());
+                        vec![
+                            div().h(px(1.)).bg(outline()),
+                            info_row("Target", target),
+                        ]
+                    } else { Vec::new() })
+                    .children(if entry.is_dir && sel.is_some() {
+                        vec![
+                            div().h(px(1.)).bg(outline()),
+                            info_row("Isi", match self.props_size {
                                 Some((bytes, count)) =>
                                     format!("{count} item • {}", fmt_size(bytes)),
                                 None => "Menghitung…".into(),
-                            })]
-                        } else {
-                            Vec::new()
-                        })
-                }))
-                .child(
-                    div().flex().flex_col().gap_2()
-                        .child(
-                            div().id("insp-terminal")
-                                .flex().items_center().justify_center().gap_2()
-                                .px_3().py_2().rounded(px(8.)).cursor_pointer()
-                                .bg(surface()).border_1().border_color(outline())
-                                .hover(|s| s.bg(container_high()))
-                                .child(icon(IconName::Terminal, 15., on_surface()))
-                                .child(div().text_size(px(12.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(on_surface()).child("Buka di Terminal"))
-                                .on_click(cx.listener(|this, _, _, _cx| {
-                                    let dir = this.selected_entry()
-                                        .filter(|e| e.is_dir).map(|e| e.path)
-                                        .unwrap_or_else(|| this.cwd.clone());
-                                    open_terminal(&dir);
-                                })),
-                        )
-                        .child(
-                            div().id("insp-copy-path")
-                                .flex().items_center().justify_center().gap_2()
-                                .px_3().py_2().rounded(px(8.)).cursor_pointer()
-                                .bg(surface()).border_1().border_color(outline())
-                                .hover(|s| s.bg(container_high()))
-                                .child(icon(IconName::Link, 15., on_surface()))
-                                .child(div().text_size(px(12.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(on_surface())
-                                    .child(if self.copied_feedback { "Tersalin" } else { "Salin Jalur" }))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let path = this.selected_entry()
-                                        .map(|e| e.path)
-                                        .unwrap_or_else(|| this.cwd.clone());
-                                    cx.write_to_clipboard(ClipboardItem::new_string(
-                                        path.display().to_string()));
-                                    this.status_msg =
-                                        Some(format!("Jalur {} disalin.", path.display()));
-                                    this.copied_feedback = true;
-                                    cx.notify();
-                                    cx.spawn(async move |this, cx| {
-                                        cx.background_spawn(async {
-                                            std::thread::sleep(
-                                                std::time::Duration::from_millis(1500));
-                                        }).await;
-                                        let _ = this.update(cx, |neo, cx| {
-                                            neo.copied_feedback = false;
-                                            cx.notify();
-                                        });
-                                    }).detach();
-                                })),
-                        ),
-                )
-                .child(
-                    div().flex().flex_col().gap_2().pt_2()
-                        .border_t_1().border_color(rgba(0xd2d2d799))
-                        .child(section_label("Tag"))
-                        .child(
-                            div().flex().flex_wrap().gap_1p5()
-                                .children(NeoTag::ALL.into_iter().map(|tag| {
-                                    let label = tag.label();
-                                    let target = sel.as_ref().map(|e| e.path.clone())
-                                        .unwrap_or_else(|| self.cwd.clone());
-                                    let active = self.tags.get(&target)
-                                        .map(|t| t == label).unwrap_or(false);
-                                    div().id(SharedString::from(format!("insp-tag-{label}")))
-                                        .cursor_pointer()
-                                        .child(neo_tag_chip(tag, active))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            if this.tags.get(&target)
-                                                .map(|t| t == label).unwrap_or(false) {
-                                                this.tags.remove(&target);
-                                            } else {
-                                                this.tags.insert(
-                                                    target.clone(), label.to_string());
-                                            }
-                                            save_tags(&this.tags);
-                                            cx.notify();
-                                        }))
-                                })),
-                        ),
-                ),
-        );
+                            }),
+                        ]
+                    } else { Vec::new() }))
+                .child(div().flex().flex_wrap().gap_1p5()
+                    .children(NeoTag::ALL.into_iter().map(|tag| {
+                        let label = tag.label();
+                        let target = sel.as_ref().map(|e| e.path.clone())
+                            .unwrap_or_else(|| self.cwd.clone());
+                        let active = self.tags.get(&target)
+                            .map(|t| t == label).unwrap_or(false);
+                        div().id(SharedString::from(format!("insp-tag-{label}")))
+                            .cursor_pointer()
+                            .child(neo_tag_chip(tag, active))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if this.tags.get(&target)
+                                    .map(|t| t == label).unwrap_or(false) {
+                                    this.tags.remove(&target);
+                                } else {
+                                    this.tags.insert(target.clone(), label.to_string());
+                                }
+                                save_tags(&this.tags);
+                                cx.notify();
+                            }))
+                    })))
+                .into_any_element()
+        }
+        _ => div().text_size(px(12.)).text_color(on_variant())
+            .child("Tidak ada item.").into_any_element(),
+    };
 
-    inspector.into_any_element()
+    div()
+        .flex_none().w(px(288.)).h_full()
+        .bg(sidebar_bg()).border_l_1().border_color(outline())
+        .child(
+            div().id("inspector-scroll").size_full().overflow_y_scroll()
+                .flex().flex_col().gap_3().p_3()
+                .child(tabs)
+                .child(content),
+        )
+        .into_any_element()
     }
 
     fn render_footer(&self) -> AnyElement {
     let total = self.visible.len();
     let avail = self.disk.as_ref().map(|(_, _, _, a)| fmt_size(*a)).unwrap_or_else(|| "—".into());
+    let used = self.disk.as_ref().map(|(_, _, u, _)| fmt_size(*u)).unwrap_or_else(|| "—".into());
     // ----------------------------------------------------------- footer
     let footer = div()
         .flex_none().h(px(28.)).flex().items_center().justify_between().gap_2().px_4()
-        .bg(container_low())
+        .bg(sidebar_bg()).border_t_1().border_color(outline())
         .child(div().flex_none().text_size(px(12.)).text_color(on_variant()).child(
             if let Some(msg) = &self.status_msg {
                 msg.clone()
@@ -3601,7 +4204,7 @@ impl Neo {
         ))
         .child(
             div().flex_none().flex().items_center().gap_2()
-                .child(div().w(px(72.)).h(px(4.)).rounded_full().bg(outline())
+                .child(div().w(px(72.)).h(px(4.)).rounded_full().bg(container_high())
                     .overflow_hidden()
                     .child(div().h_full().rounded_full().bg(primary()).w(relative(
                         self.disk.as_ref()
@@ -3610,8 +4213,7 @@ impl Neo {
                             })
                             .unwrap_or(0.0),
                     ))))
-                .child(div().text_size(px(11.)).text_color(on_variant())
-                    .child(format!("{avail} tersedia"))),
+                .child(mono_text(format!("{used} terpakai • {avail} tersedia"), 12., on_variant())),
         );
 
     footer.into_any_element()
@@ -3694,7 +4296,7 @@ impl Neo {
             if sel_is_archive {
                 more.push((MenuAction::Extract, "Ekstrak di Sini".into(), IconName::PackageOpen, "", false));
             }
-            more.push((MenuAction::AddBookmark, "Tambah Bookmark".into(), IconName::Bookmark, "Ctrl+D", false));
+            more.push((MenuAction::AddBookmark, "Sematkan Folder".into(), IconName::Bookmark, "Ctrl+D", false));
             more.push((MenuAction::OpenTerminal, "Buka di Terminal".into(), IconName::Terminal, "", false));
             more.push((MenuAction::CopyPath, "Salin Jalur".into(), IconName::Link, "", false));
             more.push((MenuAction::CompressZip, "Kompres ke ZIP".into(), IconName::Archive, "", false));
@@ -3720,6 +4322,8 @@ impl Neo {
                 more.push((MenuAction::RestoreTrash, "Pulihkan".into(), IconName::Undo2, "", false));
                 more.push((MenuAction::EmptyTrash, "Kosongkan Sampah".into(), IconName::Trash, "", false));
             }
+            more.push((MenuAction::DiskAnalyzer, "Analisis Disk".into(), IconName::HardDrive, "", false));
+            more.push((MenuAction::AiAsk, "Tanya AI".into(), IconName::Zap, "", false));
             more.push((MenuAction::Properties, "Properti".into(), IconName::Info, "Alt+Enter", false));
             more.push((MenuAction::DeleteForever, "Hapus Permanen".into(), IconName::CircleX, "Shift+Del", false));
         } else {
@@ -3729,7 +4333,7 @@ impl Neo {
             items.push((MenuAction::Refresh, "Muat Ulang".into(), IconName::RefreshCw, "Ctrl+R", false));
             more.push((MenuAction::OpenTerminal, "Buka di Terminal".into(), IconName::Terminal, "", false));
             more.push((MenuAction::CopyPath, "Salin Jalur Folder".into(), IconName::Link, "", false));
-            more.push((MenuAction::AddBookmark, "Bookmark Folder Ini".into(), IconName::Bookmark, "Ctrl+D", false));
+            more.push((MenuAction::AddBookmark, "Sematkan Folder Ini".into(), IconName::Bookmark, "Ctrl+D", false));
             for (ix, app) in self.browsers.iter().enumerate() {
                 more.push((MenuAction::OpenBrowser(ix),
                     format!("Buka Folder di {}", app.name), IconName::Globe, "", false));
@@ -3738,6 +4342,8 @@ impl Neo {
             if self.in_trash() {
                 more.push((MenuAction::EmptyTrash, "Kosongkan Sampah".into(), IconName::Trash, "", false));
             }
+            more.push((MenuAction::DiskAnalyzer, "Analisis Disk Folder Ini".into(), IconName::HardDrive, "", false));
+            more.push((MenuAction::AiAsk, "Tanya AI tentang Folder Ini".into(), IconName::Zap, "", false));
             more.push((MenuAction::Properties, "Properti Folder".into(), IconName::Info, "Alt+Enter", false));
         }
         let row_h = 32.;
@@ -4271,6 +4877,30 @@ impl Neo {
                                         this.new_tab(path, cx);
                                     }))))
                             .child(div().h(px(1.)).bg(outline()).my_2())
+                            .child(section_label("AI"))
+                            .child(div().px_2().py_1().text_size(px(12.)).text_color(on_variant())
+                                .child(if load_ai_config().0.is_empty() {
+                                    "API key belum diisi. Tempel API key OpenAI-compatible kamu, lalu Simpan. Key disimpan teks biasa di folder config Neo (ai.txt) — jangan bagikan berkas itu."
+                                } else {
+                                    "API key tersimpan. Tempel key baru untuk mengganti. Key disimpan teks biasa di ai.txt folder config Neo."
+                                }))
+                            .child(div().flex().gap_2().px_2().py_1()
+                                .child(div().flex_1().min_w_0()
+                                    .child(Input::new(&self.ai_key_input).appearance(false)))
+                                .child(div().id("set-ai-save").px_3().py_1p5().rounded(px(6.))
+                                    .bg(primary()).cursor_pointer()
+                                    .hover(|s| s.bg(rgb(0x004999)))
+                                    .text_size(px(12.)).font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(0xffffff)).child("Simpan")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let key = this.ai_key_input.read(cx).value().to_string();
+                                        if !key.trim().is_empty() {
+                                            save_ai_key(&key);
+                                            this.status_msg = Some("API key AI tersimpan.".into());
+                                        }
+                                        cx.notify();
+                                    }))))
+                            .child(div().h(px(1.)).bg(outline()).my_2())
                             .child(section_label("Tentang"))
                             .child(div().px_2().py_1().text_size(px(12.)).text_color(on_variant())
                                 .child(format!("Neo Files 0.2.0 — Rust + GPUI. Tema aktif: {}. Pengaturan tersimpan di {}.",
@@ -4527,6 +5157,7 @@ impl Neo {
                         }))
                         .child(anim_fade_slide(div().child(
                             div().w(px(560.)).flex().flex_col().gap_3().p_4()
+                                .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.stop_propagation()))
                                 .rounded(px(14.)).bg(surface()).shadow_lg()
                                 .child(match thumb {
                                     Some(t) => div().flex().justify_center()
@@ -4544,11 +5175,192 @@ impl Neo {
                                         entry.kind,
                                         if entry.is_dir { "Folder".into() }
                                             else { fmt_size(entry.size) },
-                                        fmt_time(entry.modified)))),
+                                        fmt_time(entry.modified))))
+                                .children(if !entry.is_dir && entry.size < 2_000_000 {
+                                    text_preview_n(&entry.path, 24).map(|text| {
+                                        div().id("quicklook-text").max_h(px(260.))
+                                            .overflow_y_scroll().p_3().rounded(px(8.))
+                                            .bg(container_low())
+                                            .text_size(px(12.)).text_color(on_surface())
+                                            .child(text)
+                                    })
+                                } else { None }),
                         ), "quicklook".into(), 180, 0., 10.))
                         .into_any_element(),
                 );
             }
+        }
+        if self.analyzer_loading || self.analyzer.is_some() {
+            let rows = self.analyzer.clone().unwrap_or_default();
+            let total: u64 = rows.iter().map(|(_, b, _)| *b).sum();
+            let max_b = rows.first().map(|(_, b, _)| *b).unwrap_or(1).max(1);
+            overlays.push(
+                div().absolute().inset_0().flex().items_center().justify_center()
+                    .bg(rgba(0x00000040))
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        this.analyzer = None;
+                        this.analyzer_loading = false;
+                        cx.notify();
+                    }))
+                    .child(anim_fade_slide(div().child(
+                        div().w(px(640.)).max_h(px(560.)).flex().flex_col()
+                            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.stop_propagation()))
+                            .rounded(px(14.)).bg(surface()).shadow_lg()
+                            .border_1().border_color(outline())
+                            .child(div().flex().items_center().gap_2().px_4().py_3()
+                                .child(icon(IconName::HardDrive, 18., primary()))
+                                .child(div().flex_1().min_w_0()
+                                    .child(div().text_size(px(15.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(on_surface()).child("Analisis Disk"))
+                                    .child(div().truncate().text_size(px(11.))
+                                        .text_color(on_variant())
+                                        .child(format!("{} · total {}",
+                                            self.cwd.display(), fmt_size(total)))))
+                                .child(div().id("analyzer-close").cursor_pointer()
+                                    .child(icon(IconName::X, 18., on_variant()))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.analyzer = None;
+                                        this.analyzer_loading = false;
+                                        cx.notify();
+                                    }))))
+                            .child(div().id("analyzer-scroll").flex_1().min_h_0()
+                                .overflow_y_scroll().flex().flex_col().gap_1().p_3()
+                                .when(self.analyzer_loading, |d| d.child(
+                                    div().px_2().py_4().text_size(px(13.))
+                                        .text_color(on_variant())
+                                        .child("Memindai ukuran folder…")))
+                                .children(rows.into_iter().map(|(path, bytes, is_dir)| {
+                                    let name = path.file_name()
+                                        .map(|n| n.to_string_lossy().into_owned())
+                                        .unwrap_or_else(|| path.display().to_string());
+                                    let frac = bytes as f32 / max_b as f32;
+                                    let pct = if total > 0 {
+                                        bytes as f32 / total as f32 * 100.0
+                                    } else { 0.0 };
+                                    let target = path.clone();
+                                    div().id(SharedString::from(format!("an-{}", path.display())))
+                                        .flex().flex_col().gap_1().px_2().py_1p5()
+                                        .rounded(px(8.)).cursor_pointer()
+                                        .hover(|st| st.bg(container_low()))
+                                        .child(div().flex().items_center().gap_2()
+                                            .child(icon(
+                                                if is_dir { IconName::Folder }
+                                                else { IconName::File },
+                                                14., if is_dir { folder_blue() }
+                                                else { on_variant() }))
+                                            .child(div().flex_1().min_w_0().truncate()
+                                                .text_size(px(13.)).text_color(on_surface())
+                                                .child(name))
+                                            .child(div().text_size(px(12.))
+                                                .text_color(on_variant())
+                                                .child(format!("{} · {:.1}%",
+                                                    fmt_size(bytes), pct))))
+                                        .child(div().w_full().h(px(6.)).rounded_full()
+                                            .bg(container_high()).overflow_hidden()
+                                            .child(div().h_full().rounded_full()
+                                                .bg(primary()).w(relative(frac.min(1.0)))))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.analyzer = None;
+                                            if is_dir {
+                                                this.navigate(target.clone(), cx);
+                                            } else {
+                                                this.selected.clear();
+                                                this.selected.insert(target.clone());
+                                                cx.notify();
+                                            }
+                                        }))
+                                }))),
+                    ), "analyzer".into(), 180, 0., 10.))
+                    .into_any_element(),
+            );
+        }
+        if self.ai_open {
+            overlays.push(
+                div().absolute().inset_0().flex().items_center().justify_center()
+                    .bg(rgba(0x00000040))
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        this.ai_open = false;
+                        cx.notify();
+                    }))
+                    .child(anim_fade_slide(div().child(
+                        div().w(px(600.)).max_h(px(560.)).flex().flex_col()
+                            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.stop_propagation()))
+                            .rounded(px(14.)).bg(surface()).shadow_lg()
+                            .border_1().border_color(outline())
+                            .child(div().flex().items_center().gap_2().px_4().py_3()
+                                .child(icon(IconName::Zap, 18., primary()))
+                                .child(div().flex_1().text_size(px(15.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(on_surface()).child("Asisten AI Neo"))
+                                .child(div().id("ai-close").cursor_pointer()
+                                    .child(icon(IconName::X, 18., on_variant()))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.ai_open = false;
+                                        cx.notify();
+                                    }))))
+                            .child(div().id("ai-scroll").flex_1().min_h_0()
+                                .overflow_y_scroll().p_4()
+                                .child(div().text_size(px(13.)).line_height(px(19.))
+                                    .text_color(on_surface())
+                                    .child(if self.ai_busy {
+                                        "AI sedang menganalisis…".to_string()
+                                    } else {
+                                        self.ai_result.clone().unwrap_or_default()
+                                    }))),
+                    ), "ai".into(), 180, 0., 10.))
+                    .into_any_element(),
+            );
+        }
+        if let Some(parent) = self.crumb_menu.clone() {
+            let mut subs: Vec<PathBuf> = std::fs::read_dir(&parent)
+                .map(|rd| rd.flatten().map(|i| i.path())
+                    .filter(|p| p.is_dir())
+                    .filter(|p| self.show_hidden || !p.file_name()
+                        .map(|n| n.to_string_lossy().starts_with('.'))
+                        .unwrap_or(false))
+                    .collect())
+                .unwrap_or_default();
+            subs.sort();
+            subs.truncate(30);
+            overlays.push(
+                div().absolute().inset_0()
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        this.crumb_menu = None;
+                        cx.notify();
+                    }))
+                    .child(anim_fade_slide(
+                        div().absolute().left(px(300.)).top(px(52.)).w(px(280.)).child(
+                        div().w_full().max_h(px(420.)).flex().flex_col().p_1p5().gap_0p5()
+                            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.stop_propagation()))
+                            .rounded(px(10.)).bg(surface())
+                            .border_1().border_color(outline()).shadow_lg()
+                            .child(section_label("Subfolder"))
+                            .when(subs.is_empty(), |d| d.child(
+                                div().px_2().py_1().text_size(px(12.))
+                                    .text_color(on_variant())
+                                    .child("Tidak ada subfolder")))
+                            .children(subs.into_iter().map(|path| {
+                                let name = path.file_name()
+                                    .map(|n| n.to_string_lossy().into_owned())
+                                    .unwrap_or_else(|| path.display().to_string());
+                                let target = path.clone();
+                                div().id(SharedString::from(format!("crumb-sub-{}", path.display())))
+                                    .flex().items_center().gap_2().px_2().py_1p5()
+                                    .rounded(px(6.)).cursor_pointer()
+                                    .hover(|st| st.bg(primary_container()))
+                                    .child(icon(IconName::Folder, 14., folder_blue()))
+                                    .child(div().flex_1().min_w_0().truncate()
+                                        .text_size(px(13.)).text_color(on_surface())
+                                        .child(name))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.crumb_menu = None;
+                                        this.navigate(target.clone(), cx);
+                                    }))
+                            }))),
+                        "crumb-menu".into(), 160, 0., 6.))
+                    .into_any_element(),
+            );
         }
         overlays.extend(self.overlay_dialogs(window, cx));
         overlays.extend(self.overlay_open_props(window, cx));
@@ -4575,33 +5387,33 @@ fn sidebar_item(
     div().id(SharedString::from(id))
         .h(px(28.)).flex().items_center().gap_2().px_2p5().rounded(px(6.))
         .cursor_pointer()
-        .when(active, |d| d.bg(primary_container()))
+        .when(active, |d| d.bg(sel_bg()))
         .when(!active, |d| d.hover(|s| s.bg(container_low())))
         .child(icon(name, 16., if active { primary() } else { icon_color }))
         .child(
-            div().text_size(px(13.))
-                .text_color(if active { on_surface() } else { on_variant() })
+            div().flex_1().min_w_0().truncate().text_size(px(13.))
+                .text_color(if active { sel_text() } else { on_variant() })
                 .when(active, |d| d.font_weight(FontWeight::SEMIBOLD))
                 .child(label),
         )
 }
 
 fn section_label(label: &'static str) -> Div {
-    div().px_2().py_1().text_size(px(11.)).font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgba(0x86868bff)).child(label.to_uppercase())
+    div().px_2().py_1().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD)
+        .text_color(on_variant()).child(label.to_uppercase())
 }
 
 impl Render for Neo {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_thumbs(cx);
         let width = f32::from(window.bounds().size.width);
-        // sidebar 240 + inspector 240 (if shown) + horizontal padding 48
+        // sidebar 240 + inspector 288 (if shown) + horizontal padding 48
         self.persist_settings();
-        let inspector_w = if self.show_inspector { 240. } else { 0. };
+        let inspector_w = if self.show_inspector { 288. } else { 0. };
         let sidebar_w = if self.show_sidebar { 240. } else { 0. };
         let avail_w = (width - sidebar_w - inspector_w - 48.).max(150.);
-        let cols = ((avail_w / 112.).floor() as usize).clamp(1, 16);
-        let tile_w = ((avail_w - (cols.saturating_sub(1)) as f32 * 4.) / cols as f32).max(96.);
+        let cols = ((avail_w / 100.).floor() as usize).clamp(1, 18);
+        let tile_w = ((avail_w - (cols.saturating_sub(1)) as f32 * 4.) / cols as f32).max(88.);
         if cols != self.grid_cols {
             self.grid_cols = cols;
             self.rebuild_grid_sizes();
@@ -4859,7 +5671,7 @@ impl Render for Neo {
 }
 
 fn info_row(label: &'static str, value: String) -> Div {
-    div().flex().items_center().justify_between().gap_2()
+    div().flex().items_center().justify_between().gap_2().px_3().py_2()
         .child(div().text_size(px(12.)).text_color(on_variant()).child(label))
         .child(div().text_size(px(12.)).text_color(on_surface()).child(value))
 }

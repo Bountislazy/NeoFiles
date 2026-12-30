@@ -5,7 +5,9 @@ File manager native Rust + GPUI dengan tampilan ala Finder.
 
 ## Fitur
 
-- Grid & daftar virtualized, tab, bookmark, drive/mount, Terbaru
+- Grid & daftar virtualized, tab, folder disematkan, drive/mount + storage terpakai/bebas, Terbaru
+- Pohon struktur folder/berkas di sidebar, filter kategori, breadcrumb dropdown subfolder
+- Analisis Disk (DiskTree) dan Asisten AI (API key OpenAI-compatible milik pengguna, di Pengaturan > AI)
 - Copy/cut/paste, rename, trash + undo, drag-and-drop
 - Thumbnail gambar/video, preview, Open With, properti
 - Kompres/ekstrak arsip, sortir, pencarian rekursif

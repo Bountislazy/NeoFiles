@@ -7,11 +7,11 @@ use gpui_kit::{AssetSource, Result, SharedString};
 
 gpui_kit::assets::icon_assets!(LucideAssets, [
     AppWindow, Archive, ArrowDown, ArrowUp, ArrowUpDown, ArrowUpRight,
-    Bookmark, Check, ChevronLeft, ChevronRight, CircleArrowDown, CircleX,
+    Bookmark, Check, ChevronDown, ChevronLeft, ChevronRight, CircleArrowDown, CircleX,
     Clapperboard, ClipboardPaste, Clock, Code, Copy, Eject, Ellipsis,
     Eye, EyeOff, File, FileCode, FileText, Film, Folder, FolderOpen,
     FolderPlus, FolderSearch, Globe, HardDrive, Hash, House, Image, Info, LayoutGrid,
-    CopyPlus, Link, Link2, List, Loader, Minus, Monitor, Music, PackageOpen, PanelLeft, PanelRight,
+    CopyPlus, Link, Link2, List, Loader, Minus, Monitor, Music, PackageOpen, PanelLeft, PanelRight, Pin,
     Moon, Palette, Pencil, PencilRuler, Plus, RefreshCw, Scissors, Search, Settings, Square, SquareCheck,
     SquarePlus, Tag, Terminal, Trash, TriangleAlert, Type, Undo2, Usb, X, Zap
 ]);

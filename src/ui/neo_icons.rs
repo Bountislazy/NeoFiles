@@ -213,10 +213,10 @@ impl NeoTag {
 
     pub fn dot_color(self) -> Rgba {
         match self {
-            NeoTag::Penting => rgb(0xef4444),
-            NeoTag::Kerja => rgb(0xf59e0b),
-            NeoTag::Selesai => rgb(0x10b981),
-            NeoTag::Arsip => rgb(0x8b5cf6),
+            NeoTag::Penting => rgb(0xdc2626),
+            NeoTag::Kerja => rgb(0xd97706),
+            NeoTag::Selesai => rgb(0x16a34a),
+            NeoTag::Arsip => rgb(0x7c3aed),
         }
     }
 
@@ -244,6 +244,13 @@ fn layer(path: &'static str, color: Rgba) -> impl IntoElement {
 }
 
 fn badge_circle(glyph: &'static str, ring: Rgba, glyph_color: Rgba, height: f32, halo_bg: Rgba) -> Div {
+    if glyph == "glyphs/symlink.svg" {
+        return div()
+            .absolute().right(px(-2.)).bottom(px(-2.))
+            .size(px(16.)).rounded_full().bg(rgb(theme().accent))
+            .flex().items_center().justify_center()
+            .child(svg().path(glyph).size(px(10.)).text_color(p::white()));
+    }
     let size = (height * 0.48).max(16.);
     let glyph_size = (size * 0.56).max(9.);
     div()
@@ -252,7 +259,7 @@ fn badge_circle(glyph: &'static str, ring: Rgba, glyph_color: Rgba, height: f32,
         .bg(halo_bg)
         .flex().items_center().justify_center()
         .child(
-            div().size(px(size - 4.)).rounded_full().bg(p::white())
+            div().size(px(size - 4.)).rounded_full().bg(rgb(theme().card))
                 .border_2().border_color(ring)
                 .flex().items_center().justify_center()
                 .child(svg().path(glyph).size(px(glyph_size)).text_color(glyph_color)),
@@ -287,12 +294,12 @@ pub fn neo_folder_icon(
         .when(!is_hidden && !theme().dark, |d| d.child(layer("folder/back-fill.svg", p::sky_tab())))
         .when(!theme().dark, |d| d.child(layer(
             "folder/front-fill.svg",
-            if is_hidden { p::hidden_fill() } else { p::folder_fill() },
+            if is_hidden { p::hidden_fill() } else { rgb(theme().folder) },
         )))
         .child(layer(
             if is_hidden { "folder/hidden-stroke.svg" } else { "folder/stroke.svg" },
             if is_hidden { p::hidden_stroke() }
-            else if theme().dark { rgb(theme().folder) } else { p::azure() },
+            else if theme().dark { rgb(theme().folder) } else { rgb(theme().accent) },
         ))
         .children(badge)
 }
@@ -341,7 +348,7 @@ pub fn neo_file_icon(
         })
         .when(height >= 26., |d| match status {
             Some(status) => d.child(
-                div().absolute().right(px(-6.)).top(px(-4.))
+                div().absolute().right(px(-6.)).bottom(px(-4.))
                     .child(badge_circle(
                         status.glyph_path(), status.ring(), status.glyph_color(),
                         height * 0.8, halo_bg,
@@ -371,11 +378,11 @@ pub fn neo_tag_chip(tag: NeoTag, active: bool) -> Div {
         .flex().items_center().gap(px(6.)).px(px(10.)).py(px(3.))
         .rounded_full()
         .when(active, |d| d.bg(tag.bg_color()).border_1().border_color(tag.dot_color()))
-        .when(!active, |d| d.bg(p::white()).border_1().border_color(p::border_subtle()))
-        .child(div().size(px(7.)).rounded_full().bg(tag.dot_color()))
+        .when(!active, |d| d.bg(rgb(theme().card)).border_1().border_color(rgb(theme().outline)))
+        .child(div().size(px(8.)).rounded_full().bg(tag.dot_color()))
         .child(
             div().text_size(px(12.)).font_weight(FontWeight::MEDIUM)
-                .text_color(if active { tag.text_color() } else { p::text_primary() })
+                .text_color(if active { tag.text_color() } else { rgb(theme().text) })
                 .child(tag.label()),
         )
 }
