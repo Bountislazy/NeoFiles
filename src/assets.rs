@@ -10,10 +10,10 @@ gpui_kit::assets::icon_assets!(LucideAssets, [
     Bookmark, Check, ChevronLeft, ChevronRight, CircleArrowDown, CircleX,
     Clapperboard, ClipboardPaste, Clock, Code, Copy, Eject, Ellipsis,
     Eye, EyeOff, File, FileCode, FileText, Film, Folder, FolderOpen,
-    FolderPlus, FolderSearch, HardDrive, House, Image, Info, LayoutGrid,
-    Link, List, Loader, Minus, Monitor, Music, PackageOpen, PanelRight,
-    Pencil, Plus, RefreshCw, Scissors, Search, Square, SquareCheck,
-    SquarePlus, Tag, Terminal, Trash, TriangleAlert, Usb, X
+    FolderPlus, FolderSearch, Globe, HardDrive, Hash, House, Image, Info, LayoutGrid,
+    CopyPlus, Link, Link2, List, Loader, Minus, Monitor, Music, PackageOpen, PanelLeft, PanelRight,
+    Pencil, PencilRuler, Plus, RefreshCw, Scissors, Search, Square, SquareCheck,
+    SquarePlus, Tag, Terminal, Trash, TriangleAlert, Type, Undo2, Usb, X, Zap
 ]);
 
 macro_rules! neo_icon {

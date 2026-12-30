@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 gpui-kit = "1.0.0"
 md-5 = "0.10"
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [profile.release]

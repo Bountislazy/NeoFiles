@@ -13,6 +13,7 @@ use ui::neo_icons::{
 };
 
 use std::collections::{HashMap, HashSet};
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -36,6 +37,43 @@ fn primary() -> Hsla { rgb(0x0066cc).into() }
 fn primary_container() -> Hsla { rgba(0xe5f1ffb3).into() }
 fn folder_blue() -> Hsla { rgb(0x3b99fc).into() }
 
+// ------------------------------------------------------------- animasi
+// Paket halus: fade + geser kecil, ease-out kubik, durasi pendek.
+// Kunci animasi = identitas konten; ganti kunci = animasi jalan lagi.
+fn ease_out(t: f32) -> f32 { 1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3) }
+
+fn anim_fade_slide(el: Div, key: String, ms: u64, dx: f32, dy: f32) -> AnyElement {
+    el.with_animation(
+        SharedString::from(key),
+        Animation::new(std::time::Duration::from_millis(ms)).with_easing(ease_out),
+        move |el, delta| {
+            el.opacity(delta)
+                .ml(px(dx * (1.0 - delta)))
+                .mt(px(dy * (1.0 - delta)))
+        },
+    ).into_any_element()
+}
+
+const PALETTE_COMMANDS: &[(&str, &str)] = &[
+    ("sidebar", "Tampilkan/Sembunyikan Sidebar (Ctrl+B)"),
+    ("inspector", "Tampilkan/Sembunyikan Inspector (Ctrl+I)"),
+    ("grid", "Tampilan Ikon"),
+    ("list", "Tampilan Daftar"),
+    ("hidden", "Tampilkan Berkas Tersembunyi (Ctrl+H)"),
+    ("new-folder", "Folder Baru (Ctrl+Shift+N)"),
+    ("new-tab", "Tab Baru (Ctrl+T)"),
+    ("terminal", "Buka Terminal di Folder Ini"),
+    ("home", "Ke Beranda"),
+    ("downloads", "Ke Unduhan"),
+    ("documents", "Ke Dokumen"),
+    ("trash", "Ke Tempat Sampah"),
+    ("bulk-rename", "Ganti Nama Massal"),
+    ("quicklook", "Pratinjau Cepat (Space)"),
+    ("properties", "Properti (Alt+Enter)"),
+    ("compress-zip", "Kompres ke ZIP"),
+    ("recursive", "Cari di Subfolder"),
+];
+
 // ----------------------------------------------------------------- model
 #[derive(Clone)]
 struct Entry {
@@ -51,7 +89,7 @@ struct Entry {
     kind: &'static str,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum ViewMode { Grid, List }
 
 fn kind_of(path: &Path, is_dir: bool) -> &'static str {
@@ -99,7 +137,7 @@ fn entry_from_dir(item: &std::fs::DirEntry) -> Entry {
         name: item.file_name().to_string_lossy().into_owned(),
         size: md.as_ref().map(|m| m.len()).unwrap_or(0),
         modified: md.as_ref().and_then(|m| m.modified().ok()),
-        mode: md.as_ref().map(|m| m.mode()).unwrap_or(0),
+        mode: md.as_ref().map(|m| mode_of(m)).unwrap_or(0),
         kind: kind_of(&p, is_dir),
         path: p,
         is_dir,
@@ -176,14 +214,102 @@ fn fmt_perm(mode: u32, is_dir: bool) -> String {
 }
 
 fn home_dir() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "C:\\" } else { "/" }))
 }
 fn user_name() -> String {
-    std::env::var("USER").unwrap_or_else(|_| "user".into())
+    std::env::var("USER")
+        .or_else(|_| std::env::var("USERNAME"))
+        .unwrap_or_else(|_| "user".into())
+}
+
+/// Direktori konfigurasi Neo per-OS.
+fn neo_config_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            return PathBuf::from(appdata).join("Neo");
+        }
+    }
+    home_dir().join(".config/neo")
+}
+
+/// Direktori cache Neo per-OS.
+fn neo_cache_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            return PathBuf::from(local).join("Neo/cache");
+        }
+    }
+    home_dir().join(".cache")
+}
+
+fn mode_of(md: &std::fs::Metadata) -> u32 {
+    #[cfg(unix)]
+    {
+        md.mode()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = md;
+        0
+    }
+}
+
+fn make_symlink(target: &Path, dst: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, dst)
+    }
+    #[cfg(windows)]
+    {
+        if target.is_dir() {
+            std::os::windows::fs::symlink_dir(target, dst)
+        } else {
+            std::os::windows::fs::symlink_file(target, dst)
+        }
+    }
+}
+
+/// Buka berkas dengan aplikasi default OS.
+fn open_with_default(path: &Path) {
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", ""])
+            .arg(path)
+            .spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+    }
 }
 
 /// (total, used, avail) bytes for the filesystem holding `path`, via df.
 fn disk_info(path: &Path) -> Option<(String, u64, u64, u64)> {
+    #[cfg(windows)]
+    {
+        let drive = path.components().next()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .unwrap_or_else(|| "C:".into());
+        let script = format!(
+            "$d=Get-CimInstance Win32_LogicalDisk -Filter \"DeviceID='{drive}'\"; \"$($d.Size) $($d.FreeSpace)\""
+        );
+        let out = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-Command", &script]).output().ok()?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let cols: Vec<&str> = text.split_whitespace().collect();
+        if cols.len() < 2 { return None; }
+        let total: u64 = cols[0].parse().ok()?;
+        let avail: u64 = cols[1].parse().ok()?;
+        return Some((drive, total, total.saturating_sub(avail), avail));
+    }
+    #[cfg(not(windows))]
+    {
     let out = std::process::Command::new("df").arg("-kP").arg(path).output().ok()?;
     let text = String::from_utf8_lossy(&out.stdout);
     let line = text.lines().nth(1)?;
@@ -193,9 +319,20 @@ fn disk_info(path: &Path) -> Option<(String, u64, u64, u64)> {
     let used: u64 = cols[2].parse().ok()?;
     let avail: u64 = cols[3].parse().ok()?;
     Some((cols[0].to_string(), total * 1024, used * 1024, avail * 1024))
+    }
 }
 
 fn open_terminal(dir: &Path) {
+    #[cfg(windows)]
+    {
+        for term in ["wt", "powershell", "cmd"] {
+            if std::process::Command::new(term).current_dir(dir).spawn().is_ok() {
+                return;
+            }
+        }
+        return;
+    }
+    #[cfg(not(windows))]
     for term in ["kitty", "alacritty", "foot", "wezterm", "ghostty", "konsole", "gnome-terminal", "xterm"] {
         let ok = std::process::Command::new(term)
             .current_dir(dir)
@@ -224,7 +361,7 @@ fn file_uri(path: &Path) -> String {
 fn thumb_cache_path(path: &Path) -> PathBuf {
     use md5::{Digest, Md5};
     let hash = format!("{:x}", Md5::digest(file_uri(path).as_bytes()));
-    home_dir().join(".cache/thumbnails/large").join(format!("{hash}.png"))
+    neo_cache_dir().join("thumbnails/large").join(format!("{hash}.png"))
 }
 
 fn is_image(entry: &Entry) -> bool { entry.kind == "Gambar" }
@@ -319,7 +456,7 @@ fn copy_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
     let md = std::fs::symlink_metadata(src)?;
     if md.file_type().is_symlink() {
         let target = std::fs::read_link(src)?;
-        std::os::unix::fs::symlink(target, dst)?;
+        make_symlink(&target, dst)?;
     } else if md.is_dir() {
         std::fs::create_dir_all(dst)?;
         for item in std::fs::read_dir(src)?.flatten() {
@@ -345,13 +482,37 @@ fn move_path(src: &Path, dst: &Path) -> std::io::Result<()> {
     }
 }
 
-fn trash_dir() -> PathBuf { home_dir().join(".local/share/Trash") }
+fn trash_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        PathBuf::from("C:\\$Recycle.Bin")
+    }
+    #[cfg(not(windows))]
+    {
+        home_dir().join(".local/share/Trash")
+    }
+}
+
+fn trash_files_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        trash_dir()
+    }
+    #[cfg(not(windows))]
+    {
+        trash_dir().join("files")
+    }
+}
 
 fn chrono_now() -> String {
-    // local time via date(1), fallback epoch-ish
-    std::process::Command::new("date").arg("+%Y-%m-%dT%H:%M:%S")
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+    let out = if cfg!(windows) {
+        std::process::Command::new("powershell")
+            .args(["-NoProfile", "-Command", "Get-Date -Format yyyy-MM-ddTHH:mm:ss"])
+            .output()
+    } else {
+        std::process::Command::new("date").arg("+%Y-%m-%dT%H:%M:%S").output()
+    };
+    out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .unwrap_or_else(|_| "2026-01-01T00:00:00".into())
 }
 
@@ -367,7 +528,9 @@ fn delete_recursive(path: &Path) -> std::io::Result<()> {
 enum MenuAction {
     Open, OpenTerminal, Copy, Cut, Paste, Rename, Trash, DeleteForever,
     CopyPath, NewFolder, Refresh, SelectAll, OpenNewTab, AddBookmark,
-    CompressZip, CompressTarGz, Extract, OpenWith, Properties,
+    CompressZip, CompressTarGz, Compress7z, CompressZst, Extract, OpenWith, Properties,
+    OpenBrowser(usize), CopyUri, CopyName, Duplicate, MakeSymlink,
+    BulkRename, RestoreTrash, EmptyTrash, Checksum, QuickLook,
 }
 
 
@@ -385,7 +548,7 @@ struct TabSnapshot {
 }
 
 fn bookmarks_file() -> PathBuf {
-    home_dir().join(".config/neo/bookmarks.txt")
+    neo_config_dir().join("bookmarks.txt")
 }
 
 fn load_bookmarks() -> Vec<PathBuf> {
@@ -447,6 +610,22 @@ struct Mount {
 
 fn list_mounts() -> Vec<Mount> {
     let mut mounts = Vec::new();
+    #[cfg(windows)]
+    {
+        for letter in b'A'..=b'Z' {
+            let root = PathBuf::from(format!("{}:\\", letter as char));
+            if root.is_dir() {
+                mounts.push(Mount {
+                    label: format!("Drive {}:", letter as char),
+                    path: root,
+                    removable: false,
+                });
+            }
+        }
+        return mounts;
+    }
+    #[cfg(not(windows))]
+    {
     let Ok(text) = std::fs::read_to_string("/proc/mounts") else { return mounts };
     for line in text.lines() {
         let cols: Vec<&str> = line.split_whitespace().collect();
@@ -472,6 +651,7 @@ fn list_mounts() -> Vec<Mount> {
         mounts.push(Mount { label, path, removable });
     }
     mounts.sort_by(|a, b| a.path.cmp(&b.path));
+    }
     mounts
 }
 
@@ -479,13 +659,23 @@ fn list_mounts() -> Vec<Mount> {
 // ------------------------------------------------------------------- archive/openwith/props
 fn is_archive(path: &Path) -> bool {
     let name = path.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-    [".zip", ".tar", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2", ".7z", ".rar", ".gz", ".xz", ".bz2", ".zst", ".tar.zst"]
+    [".zip", ".tar", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2",
+     ".tar.zst", ".tzst", ".tar.lz4", ".tar.lzma", ".tar.br", ".7z", ".rar",
+     ".gz", ".xz", ".bz2", ".zst", ".lz4", ".lzma", ".br", ".cab", ".iso",
+     ".dmg", ".deb", ".rpm", ".apk", ".jar", ".war", ".ear", ".cbz", ".cbr",
+     ".epub", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp", ".z", ".lz",
+     ".lzh", ".arj", ".ace", ".zoo", ".cpio", ".shar", ".wim", ".swm", ".esd",
+     ".vhd", ".vhdx", ".vmdk", ".qcow2", ".img", ".001"]
         .iter().any(|ext| name.ends_with(ext))
 }
 
 fn archive_stem(path: &Path) -> String {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    for ext in [".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst", ".tgz", ".txz", ".tbz2", ".zip", ".tar", ".7z", ".rar", ".gz", ".xz", ".bz2", ".zst"] {
+    for ext in [".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst", ".tar.lz4", ".tar.lzma",
+                ".tar.br", ".tgz", ".txz", ".tbz2", ".tzst", ".zip", ".tar", ".7z",
+                ".rar", ".gz", ".xz", ".bz2", ".zst", ".lz4", ".lzma", ".br", ".cab",
+                ".iso", ".dmg", ".deb", ".rpm", ".apk", ".jar", ".cbz", ".cbr",
+                ".epub", ".cpio", ".wim", ".img"] {
         if name.to_ascii_lowercase().ends_with(ext) {
             return name[..name.len() - ext.len()].to_string();
         }
@@ -607,6 +797,82 @@ fn dir_size(path: &Path) -> (u64, usize) {
 }
 
 
+/// Semua browser terpasang: .desktop dengan handler http/https atau
+/// kategori WebBrowser (Brave, Firefox, Chromium, Zen, dst).
+fn detect_browsers() -> Vec<DesktopApp> {
+    #[cfg(windows)]
+    {
+        let candidates = [
+            ("Brave", "BraveSoftware/Brave-Browser/Application/brave.exe"),
+            ("Google Chrome", "Google/Chrome/Application/chrome.exe"),
+            ("Microsoft Edge", "Microsoft/Edge/Application/msedge.exe"),
+            ("Mozilla Firefox", "Mozilla Firefox/firefox.exe"),
+            ("Opera", "Opera/opera.exe"),
+            ("Vivaldi", "Vivaldi/Application/vivaldi.exe"),
+        ];
+        let mut apps = Vec::new();
+        for base in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
+            if let Some(dir) = std::env::var_os(base) {
+                for (name, rel) in candidates {
+                    let exe = PathBuf::from(&dir).join(rel);
+                    if exe.exists()
+                        && !apps.iter().any(|a: &DesktopApp| a.name == name) {
+                        apps.push(DesktopApp {
+                            name: name.into(),
+                            exec: exe.display().to_string(),
+                            desktop_file: String::new(),
+                            is_default: name == "Brave",
+                        });
+                    }
+                }
+            }
+        }
+        return apps;
+    }
+    #[cfg(not(windows))]
+    {
+    let mut apps = apps_for_mime("x-scheme-handler/http");
+    for app in apps_for_mime("x-scheme-handler/https") {
+        if !apps.iter().any(|a| a.desktop_file == app.desktop_file) {
+            apps.push(app);
+        }
+    }
+    apps.sort_by(|a, b| b.is_default.cmp(&a.is_default).then(a.name.cmp(&b.name)));
+    apps
+    }
+}
+
+fn launch_exec(exec: &str, arg: &str) {
+    let mut parts: Vec<String> = Vec::new();
+    let mut replaced = false;
+    for tok in exec.split_whitespace() {
+        if ["%u", "%U", "%f", "%F"].contains(&tok) {
+            parts.push(arg.to_string());
+            replaced = true;
+        } else if !tok.starts_with('%') {
+            parts.push(tok.trim_matches('"').to_string());
+        }
+    }
+    if !replaced { parts.push(arg.to_string()); }
+    if let Some((bin, args)) = parts.split_first() {
+        let _ = std::process::Command::new(bin).args(args).spawn();
+    }
+}
+
+fn settings_file() -> PathBuf { neo_config_dir().join("settings.txt") }
+
+fn load_settings() -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    if let Ok(text) = std::fs::read_to_string(settings_file()) {
+        for line in text.lines() {
+            if let Some((k, v)) = line.split_once('=') {
+                map.insert(k.trim().to_string(), v.trim().to_string());
+            }
+        }
+    }
+    map
+}
+
 // ------------------------------------------------------------------- sort/recent/search
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SortMode { Name, Date, Size, Kind }
@@ -632,7 +898,7 @@ fn entry_of(path: PathBuf) -> Option<Entry> {
             .unwrap_or_else(|| path.display().to_string()),
         size: md.len(),
         modified: md.modified().ok(),
-        mode: md.mode(),
+        mode: mode_of(&md),
         kind: kind_of(&path, is_dir),
         path,
         is_dir,
@@ -805,10 +1071,13 @@ fn total_size(paths: &[PathBuf]) -> u64 {
 
 fn copy_file_progress(src: &Path, dst: &Path, job: &JobShared) -> std::io::Result<()> {
     use std::io::{Read, Write};
+    #[cfg(unix)]
     let same_dev = match (std::fs::metadata(src), std::fs::metadata(dst.parent().unwrap_or(dst))) {
         (Ok(a), Ok(b)) => a.dev() == b.dev(),
         _ => false,
     };
+    #[cfg(not(unix))]
+    let same_dev = src.components().next() == dst.components().next();
     if same_dev {
         // copy_file_range / reflink on btrfs: near-instant, benchmarked
         let n = std::fs::copy(src, dst)?;
@@ -842,7 +1111,7 @@ fn copy_recursive_progress(src: &Path, dst: &Path, job: &JobShared) -> std::io::
     let md = std::fs::symlink_metadata(src)?;
     if md.file_type().is_symlink() {
         let target = std::fs::read_link(src)?;
-        std::os::unix::fs::symlink(target, dst)?;
+        make_symlink(&target, dst)?;
     } else if md.is_dir() {
         std::fs::create_dir_all(dst)?;
         for item in std::fs::read_dir(src)?.flatten() {
@@ -874,6 +1143,26 @@ fn move_path_progress(src: &Path, dst: &Path, job: &JobShared) -> std::io::Resul
 }
 
 fn trash_one_progress(path: &Path, job: &JobShared) -> std::io::Result<PathBuf> {
+    #[cfg(windows)]
+    {
+        // Recycle Bin asli Windows via VisualBasic FileIO.
+        let script = format!(
+            "Add-Type -AssemblyName Microsoft.VisualBasic; \
+             [Microsoft.VisualBasic.FileIO.FileSystem]::Delete{}('{}', 'OnlyErrorDialogs', 'SendToRecycleBin')",
+            if path.is_dir() { "Directory" } else { "File" },
+            path.display().to_string().replace('\'', "''"),
+        );
+        let out = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-Command", &script]).output()?;
+        if out.status.success() && !path.exists() {
+            job.add_done(total_size(&[path.to_path_buf()]));
+            return Ok(trash_dir());
+        }
+        return Err(std::io::Error::new(std::io::ErrorKind::Other,
+            "gagal memindah ke Recycle Bin"));
+    }
+    #[cfg(not(windows))]
+    {
     let files = trash_dir().join("files");
     let info = trash_dir().join("info");
     std::fs::create_dir_all(&files)?;
@@ -885,6 +1174,7 @@ fn trash_one_progress(path: &Path, job: &JobShared) -> std::io::Result<PathBuf> 
     std::fs::write(info.join(format!("{dest_name}.trashinfo")), info_text)?;
     move_path_progress(path, &dest, job)?;
     Ok(dest)
+    }
 }
 
 
@@ -924,7 +1214,7 @@ fn smart_label(name: &str, max_chars: usize) -> String {
 
 
 
-fn tags_file() -> PathBuf { home_dir().join(".config/neo/tags.txt") }
+fn tags_file() -> PathBuf { neo_config_dir().join("tags.txt") }
 
 fn load_tags() -> HashMap<PathBuf, String> {
     let mut map = HashMap::new();
@@ -950,18 +1240,12 @@ fn save_tags(tags: &HashMap<PathBuf, String>) {
 
 
 // ------------------------------------------------------- single instance
-fn neo_socket_path() -> PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/tmp"))
-        .join("neo.sock")
-}
+const NEO_INSTANCE_ADDR: &str = "127.0.0.1:47821";
 
 /// If another Neo is running, ask it to open `path` and return true.
 fn forward_to_running(path: &Path) -> bool {
     use std::io::Write;
-    use std::os::unix::net::UnixStream;
-    if let Ok(mut stream) = UnixStream::connect(neo_socket_path()) {
+    if let Ok(mut stream) = std::net::TcpStream::connect(NEO_INSTANCE_ADDR) {
         let _ = writeln!(stream, "{}", path.display());
         return true;
     }
@@ -970,11 +1254,8 @@ fn forward_to_running(path: &Path) -> bool {
 
 fn spawn_instance_server() -> mpsc::Receiver<PathBuf> {
     use std::io::{BufRead, BufReader};
-    use std::os::unix::net::UnixListener;
     let (tx, rx) = mpsc::channel();
-    let sock = neo_socket_path();
-    let _ = std::fs::remove_file(&sock);
-    if let Ok(listener) = UnixListener::bind(&sock) {
+    if let Ok(listener) = std::net::TcpListener::bind(NEO_INSTANCE_ADDR) {
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(stream) = stream else { continue };
@@ -995,6 +1276,38 @@ fn spawn_instance_server() -> mpsc::Receiver<PathBuf> {
 }
 
 // ------------------------------------------------------------ file watcher
+#[cfg(not(unix))]
+fn spawn_watcher(watched: Arc<Mutex<PathBuf>>) -> mpsc::Receiver<()> {
+    // Windows: polling snapshot nama+ukuran+mtime folder aktif.
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let snapshot = |dir: &Path| -> Vec<(String, u64)> {
+            let mut out: Vec<(String, u64)> = std::fs::read_dir(dir)
+                .map(|rd| rd.flatten().map(|e| {
+                    let size = e.metadata().map(|m| m.len()).unwrap_or(0);
+                    (e.file_name().to_string_lossy().into_owned(), size)
+                }).collect())
+                .unwrap_or_default();
+            out.sort();
+            out
+        };
+        let mut last_dir = PathBuf::new();
+        let mut last = Vec::new();
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(700));
+            let dir = watched.lock().unwrap().clone();
+            let now = snapshot(&dir);
+            if dir == last_dir && now != last && tx.send(()).is_err() {
+                return;
+            }
+            last_dir = dir;
+            last = now;
+        }
+    });
+    rx
+}
+
+#[cfg(unix)]
 fn spawn_watcher(watched: Arc<Mutex<PathBuf>>) -> mpsc::Receiver<()> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || unsafe {
@@ -1129,6 +1442,16 @@ struct Neo {
     tags: HashMap<PathBuf, String>,
     tag_filter: Option<String>,
     copied_feedback: bool,
+    show_sidebar: bool,
+    sidebar_anim: u64,
+    browsers: Vec<DesktopApp>,
+    palette_open: bool,
+    palette_input: Entity<InputState>,
+    palette_query: String,
+    bulk_open: bool,
+    bulk_input: Entity<InputState>,
+    quicklook: bool,
+    settings_saved: String,
     watched: Arc<Mutex<PathBuf>>,
     _subs: Vec<Subscription>,
 }
@@ -1146,6 +1469,16 @@ impl Neo {
             .filter(|p| p.is_dir())
             .unwrap_or_else(home_dir);
         let rename_input = cx.new(|cx| InputState::new(window, cx).placeholder("Nama baru"));
+        let palette_input = cx.new(|cx| InputState::new(window, cx).placeholder("Ketik perintah…"));
+        let palette_sub = cx.subscribe_in(&palette_input, window, |this, state, event, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.palette_query = state.read(cx).value().to_string();
+                cx.notify();
+            }
+        });
+        let bulk_input = cx.new(|cx| InputState::new(window, cx).placeholder("Awalan nama, mis. Foto"));
+        let saved = load_settings();
+        let set_bool = |k: &str, d: bool| saved.get(k).map(|v| v == "1").unwrap_or(d);
         let path_input = cx.new(|cx| InputState::new(window, cx).placeholder("Ketik jalur lalu Enter…"));
         let mut neo = Self {
             cwd: start.clone(),
@@ -1157,8 +1490,10 @@ impl Neo {
             history: vec![start.clone()],
             history_ix: 0,
             selected: HashSet::new(),
-            view: ViewMode::Grid,
-            show_hidden: false,
+            view: if saved.get("view").map(|v| v == "list").unwrap_or(false) {
+                ViewMode::List
+            } else { ViewMode::Grid },
+            show_hidden: set_bool("hidden", false),
             query: String::new(),
             search,
             scroll: VirtualListScrollHandle::new(),
@@ -1186,23 +1521,38 @@ impl Neo {
             props_size: None,
             props_size_for: None,
             busy: None,
-            sort: SortMode::Name,
-            sort_desc: false,
-            folders_first: true,
+            sort: match saved.get("sort").map(|v| v.as_str()) {
+                Some("date") => SortMode::Date,
+                Some("size") => SortMode::Size,
+                Some("kind") => SortMode::Kind,
+                _ => SortMode::Name,
+            },
+            sort_desc: set_bool("sort_desc", false),
+            folders_first: set_bool("folders_first", true),
             sort_menu_open: false,
             recent_mode: false,
             recursive: false,
             search_gen: 0,
             job: None,
             load_gen: 0,
-            show_inspector: true,
+            show_inspector: set_bool("inspector", true),
             editing_path: false,
             path_input,
             tags: load_tags(),
             tag_filter: None,
             copied_feedback: false,
+            show_sidebar: set_bool("sidebar", true),
+            sidebar_anim: 0,
+            browsers: detect_browsers(),
+            palette_open: false,
+            palette_input,
+            palette_query: String::new(),
+            bulk_open: false,
+            bulk_input,
+            quicklook: false,
+            settings_saved: String::new(),
             watched: Arc::new(Mutex::new(start.clone())),
-            _subs: vec![sub],
+            _subs: vec![sub, palette_sub],
         };
         neo.tabs = vec![neo.snapshot()];
         neo.reload();
@@ -1510,11 +1860,15 @@ impl Neo {
     }
 
     fn open_entry(&mut self, entry: &Entry, cx: &mut Context<Self>) {
+        if PICKER.load(std::sync::atomic::Ordering::Relaxed) && !entry.is_dir {
+            println!("{}", entry.path.display());
+            std::process::exit(0);
+        }
         record_recent(&entry.path);
         if entry.is_dir {
             self.navigate(entry.path.clone(), cx);
         } else {
-            let _ = std::process::Command::new("xdg-open").arg(&entry.path).spawn();
+            open_with_default(&entry.path);
         }
     }
 
@@ -1913,7 +2267,7 @@ impl Neo {
             .collect();
         let dest_label = dest.file_name().unwrap().to_string_lossy().into_owned();
         self.run_archive_job(format!("Mengompres ke {dest_label}…"), move || {
-            let out = std::process::Command::new("bsdtar")
+            let out = std::process::Command::new(if cfg!(windows) { "tar" } else { "bsdtar" })
                 .arg("-a").arg("-cf").arg(&dest)
                 .args(&names)
                 .current_dir(&cwd)
@@ -1928,6 +2282,69 @@ impl Neo {
         }, cx);
     }
 
+    fn compress_7z(&mut self, cx: &mut Context<Self>) {
+        let paths = self.selected_paths();
+        if paths.is_empty() { return; }
+        let cwd = self.cwd.clone();
+        let base = if paths.len() == 1 {
+            paths[0].file_stem().map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "Arsip".into())
+        } else { "Arsip".into() };
+        let dest = unique_dest(&cwd, &format!("{base}.7z"));
+        let names: Vec<String> = paths.iter()
+            .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .collect();
+        let dest_label = dest.file_name().unwrap().to_string_lossy().into_owned();
+        self.run_archive_job(format!("Mengompres ke {dest_label}…"), move || {
+            let out = std::process::Command::new("7z")
+                .arg("a").arg(&dest).args(&names)
+                .current_dir(&cwd).output().map_err(|e| e.to_string())?;
+            if out.status.success() {
+                Ok(format!("Arsip dibuat: {dest_label}"))
+            } else {
+                let _ = std::fs::remove_file(&dest);
+                Err("7z gagal mengompres.".into())
+            }
+        }, cx);
+    }
+
+    /// Zstandard multithread: metode tercepat & stabil (dipakai Arch,
+    /// Fedora, kernel). tar dipipe ke zstd -T0 (semua core).
+    fn compress_zst(&mut self, cx: &mut Context<Self>) {
+        let paths = self.selected_paths();
+        if paths.is_empty() { return; }
+        let cwd = self.cwd.clone();
+        let base = if paths.len() == 1 {
+            paths[0].file_stem().map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "Arsip".into())
+        } else { "Arsip".into() };
+        let dest = unique_dest(&cwd, &format!("{base}.tar.zst"));
+        let names: Vec<String> = paths.iter()
+            .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .collect();
+        let dest_label = dest.file_name().unwrap().to_string_lossy().into_owned();
+        self.run_archive_job(format!("Mengompres ke {dest_label}…"), move || {
+            let mut tar = std::process::Command::new("tar")
+                .arg("-cf").arg("-").args(&names)
+                .current_dir(&cwd)
+                .stdout(std::process::Stdio::piped())
+                .spawn().map_err(|e| e.to_string())?;
+            let tar_out = tar.stdout.take().unwrap();
+            let zst = std::process::Command::new("zstd")
+                .args(["-T0", "-3", "-q", "-f", "-o"])
+                .arg(&dest)
+                .stdin(tar_out)
+                .output().map_err(|e| e.to_string())?;
+            let tar_status = tar.wait().map_err(|e| e.to_string())?;
+            if zst.status.success() && tar_status.success() {
+                Ok(format!("Arsip dibuat: {dest_label}"))
+            } else {
+                let _ = std::fs::remove_file(&dest);
+                Err("zstd gagal mengompres.".into())
+            }
+        }, cx);
+    }
+
     fn extract(&mut self, cx: &mut Context<Self>) {
         let Some(entry) = self.selected_entry().filter(|e| !e.is_dir && is_archive(&e.path)) else {
             return;
@@ -1938,21 +2355,32 @@ impl Neo {
         let dest_label = dest.file_name().unwrap().to_string_lossy().into_owned();
         self.run_archive_job(format!("Mengekstrak {}…", entry.name), move || {
             std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
-            let name = src.file_name().unwrap().to_string_lossy().to_ascii_lowercase();
-            let out = if name.ends_with(".7z") || name.ends_with(".rar") {
-                std::process::Command::new("7z")
-                    .arg("x").arg("-y").arg(format!("-o{}", dest.display())).arg(&src)
-                    .output()
-            } else {
-                std::process::Command::new("bsdtar")
-                    .arg("-xf").arg(&src).arg("-C").arg(&dest)
-                    .output()
-            }.map_err(|e| e.to_string())?;
-            if out.status.success() {
-                Ok(format!("Diekstrak ke {dest_label}"))
-            } else {
-                Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+            // Rantai fallback: bsdtar (libarchive, paling luas) -> 7z -> unrar.
+            let attempts: Vec<Vec<String>> = vec![
+                vec![if cfg!(windows) { "tar".into() } else { "bsdtar".into() }, "-xf".into(), src.display().to_string(),
+                     "-C".into(), dest.display().to_string()],
+                vec!["7z".into(), "x".into(), "-y".into(),
+                     format!("-o{}", dest.display()), src.display().to_string()],
+                vec!["unrar".into(), "x".into(), "-y".into(),
+                     src.display().to_string(), format!("{}/", dest.display())],
+            ];
+            let mut last_err = String::new();
+            for cmd in attempts {
+                let out = std::process::Command::new(&cmd[0]).args(&cmd[1..]).output();
+                match out {
+                    Ok(out) if out.status.success() => {
+                        return Ok(format!("Diekstrak ke {dest_label}"));
+                    }
+                    Ok(out) => {
+                        last_err = String::from_utf8_lossy(&out.stderr)
+                            .trim().lines().last().unwrap_or("").to_string();
+                    }
+                    Err(e) => last_err = e.to_string(),
+                }
             }
+            Err(if last_err.is_empty() {
+                "Format arsip tidak dikenali / arsip berpassword.".into()
+            } else { last_err })
         }, cx);
     }
 
@@ -2013,6 +2441,122 @@ impl Neo {
         cx.notify();
     }
 
+    fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
+        self.show_sidebar = !self.show_sidebar;
+        self.sidebar_anim += 1;
+        cx.notify();
+    }
+
+    fn persist_settings(&mut self) {
+        let text = format!(
+            "view={}\nhidden={}\ninspector={}\nsidebar={}\nsort={}\nsort_desc={}\nfolders_first={}\n",
+            if self.view == ViewMode::List { "list" } else { "grid" },
+            self.show_hidden as u8, self.show_inspector as u8,
+            self.show_sidebar as u8,
+            match self.sort { SortMode::Name => "name", SortMode::Date => "date",
+                SortMode::Size => "size", SortMode::Kind => "kind" },
+            self.sort_desc as u8, self.folders_first as u8,
+        );
+        if text != self.settings_saved {
+            self.settings_saved = text.clone();
+            if let Some(dir) = settings_file().parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(settings_file(), text);
+        }
+    }
+
+    fn in_trash(&self) -> bool {
+        self.cwd == trash_files_dir()
+    }
+
+    fn restore_trash(&mut self, cx: &mut Context<Self>) {
+        let info_dir = trash_dir().join("info");
+        let mut restored = 0;
+        for path in self.selected_paths() {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let info = info_dir.join(format!("{name}.trashinfo"));
+            let original = std::fs::read_to_string(&info).ok()
+                .and_then(|t| t.lines()
+                    .find_map(|l| l.strip_prefix("Path=").map(|v| v.to_string())));
+            if let Some(orig) = original {
+                let orig = PathBuf::from(percent_decode(&orig));
+                if let Some(parent) = orig.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let dest = if orig.exists() {
+                    unique_dest(orig.parent().unwrap_or(&self.cwd),
+                        orig.file_name().unwrap_or_default().to_str().unwrap_or("berkas"))
+                } else { orig };
+                if std::fs::rename(&path, &dest).is_ok()
+                    || (copy_recursive(&path, &dest).is_ok()
+                        && delete_recursive(&path).is_ok()) {
+                    let _ = std::fs::remove_file(&info);
+                    restored += 1;
+                }
+            }
+        }
+        self.status_msg = Some(format!("{restored} berkas dipulihkan dari Sampah."));
+        self.selected.clear();
+        self.reload();
+        cx.notify();
+    }
+
+    fn apply_bulk_rename(&mut self, cx: &mut Context<Self>) {
+        let prefix = self.bulk_input.read(cx).value().to_string();
+        let prefix = prefix.trim();
+        if prefix.is_empty() { return; }
+        let mut paths = self.selected_paths();
+        paths.sort();
+        let width = paths.len().to_string().len().max(2);
+        let mut done = 0;
+        for (i, path) in paths.iter().enumerate() {
+            let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy()))
+                .unwrap_or_default();
+            let new_name = format!("{prefix}-{:0width$}{ext}", i + 1, width = width);
+            let dest = path.with_file_name(&new_name);
+            if dest != *path && !dest.exists()
+                && std::fs::rename(path, &dest).is_ok() {
+                self.undo_stack.push(UndoAction::Rename(path.clone(), dest));
+                done += 1;
+            }
+        }
+        self.bulk_open = false;
+        self.status_msg = Some(format!("{done} berkas diganti namanya."));
+        self.selected.clear();
+        self.reload();
+        cx.notify();
+    }
+
+    fn run_palette_command(&mut self, cmd: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.palette_open = false;
+        match cmd {
+            "sidebar" => self.toggle_sidebar(cx),
+            "inspector" => { self.show_inspector = !self.show_inspector; cx.notify(); }
+            "grid" => { self.view = ViewMode::Grid; cx.notify(); }
+            "list" => { self.view = ViewMode::List; cx.notify(); }
+            "hidden" => { self.show_hidden = !self.show_hidden; self.refresh_visible(); cx.notify(); }
+            "new-folder" => self.new_folder(cx),
+            "new-tab" => { let p = self.cwd.clone(); self.new_tab(p, cx); }
+            "terminal" => { open_terminal(&self.cwd.clone()); cx.notify(); }
+            "home" => self.navigate(home_dir(), cx),
+            "downloads" => self.navigate(home_dir().join("Downloads"), cx),
+            "documents" => self.navigate(home_dir().join("Documents"), cx),
+            "trash" => self.navigate(trash_files_dir(), cx),
+            "bulk-rename" => {
+                self.bulk_open = true;
+                self.bulk_input.update(cx, |state, cx| state.focus(window, cx));
+                cx.notify();
+            }
+            "quicklook" => { self.quicklook = true; cx.notify(); }
+            "properties" => self.show_properties(cx),
+            "compress-zip" => self.compress(false, cx),
+            "recursive" => { self.recursive = !self.recursive; self.on_query_changed(cx); }
+            _ => cx.notify(),
+        }
+    }
+
     fn menu_action(&mut self, action: MenuAction, window: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
         match action {
@@ -2067,6 +2611,91 @@ impl Neo {
             MenuAction::Extract => self.extract(cx),
             MenuAction::OpenWith => self.show_open_with(cx),
             MenuAction::Properties => self.show_properties(cx),
+            MenuAction::Compress7z => self.compress_7z(cx),
+            MenuAction::CompressZst => self.compress_zst(cx),
+            MenuAction::OpenBrowser(ix) => {
+                if let Some(app) = self.browsers.get(ix).cloned() {
+                    let target = self.selected_entry().map(|e| e.path)
+                        .unwrap_or_else(|| self.cwd.clone());
+                    launch_exec(&app.exec, &file_uri(&target));
+                    self.status_msg = Some(format!("Membuka di {}…", app.name));
+                }
+                cx.notify();
+            }
+            MenuAction::CopyUri => {
+                let paths = self.selected_paths();
+                let text = if paths.is_empty() {
+                    file_uri(&self.cwd)
+                } else {
+                    paths.iter().map(|p| file_uri(p)).collect::<Vec<_>>().join("\n")
+                };
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                self.status_msg = Some("URI file:// disalin.".into());
+                cx.notify();
+            }
+            MenuAction::CopyName => {
+                let names = self.selected_paths().iter()
+                    .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+                    .collect::<Vec<_>>().join("\n");
+                cx.write_to_clipboard(ClipboardItem::new_string(names));
+                self.status_msg = Some("Nama berkas disalin.".into());
+                cx.notify();
+            }
+            MenuAction::Duplicate => {
+                for path in self.selected_paths() {
+                    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                    let dest = unique_dest(&self.cwd, &name);
+                    let _ = copy_recursive(&path, &dest);
+                }
+                self.reload();
+                cx.notify();
+            }
+            MenuAction::MakeSymlink => {
+                for path in self.selected_paths() {
+                    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                    let dest = unique_dest(&self.cwd, &format!("{name} (tautan)"));
+                    let _ = make_symlink(&path, &dest);
+                }
+                self.reload();
+                cx.notify();
+            }
+            MenuAction::BulkRename => {
+                self.bulk_open = true;
+                self.bulk_input.update(cx, |state, cx| state.focus(window, cx));
+                cx.notify();
+            }
+            MenuAction::RestoreTrash => self.restore_trash(cx),
+            MenuAction::EmptyTrash => {
+                let trash = trash_files_dir();
+                let paths: Vec<PathBuf> = std::fs::read_dir(&trash)
+                    .map(|rd| rd.flatten().map(|e| e.path()).collect())
+                    .unwrap_or_default();
+                if !paths.is_empty() {
+                    self.confirm_delete = Some(paths);
+                }
+                cx.notify();
+            }
+            MenuAction::Checksum => {
+                if let Some(e) = self.selected_entry().filter(|e| !e.is_dir) {
+                    let out = if cfg!(windows) {
+                        std::process::Command::new("certutil")
+                            .args(["-hashfile"]).arg(&e.path).arg("SHA256").output()
+                    } else {
+                        std::process::Command::new("sha256sum")
+                            .arg(&e.path).output()
+                    };
+                    if let Ok(out) = out {
+                        let hash = String::from_utf8_lossy(&out.stdout)
+                            .split_whitespace()
+                            .find(|w| w.len() >= 32 && w.chars().all(|c| c.is_ascii_hexdigit()))
+                            .unwrap_or("").to_string();
+                        cx.write_to_clipboard(ClipboardItem::new_string(hash.clone()));
+                        self.status_msg = Some(format!("SHA256 {}… disalin.", &hash[..16.min(hash.len())]));
+                    }
+                }
+                cx.notify();
+            }
+            MenuAction::QuickLook => { self.quicklook = true; cx.notify(); }
             MenuAction::SelectAll => {
                 self.selected = self.visible.iter().map(|&i| self.entries[i].path.clone()).collect();
                 cx.notify();
@@ -2161,7 +2790,10 @@ impl Neo {
             .when(!selected, |d| d.hover(|s| s.bg(container_low())))
             .when(self.is_cut(&entry.path), |d| d.opacity(0.45))
             .child(match thumb {
-                Some(t) => neo_image_thumbnail(PathBufSource(t), 48.).into_any_element(),
+                Some(t) => anim_fade_slide(
+                    div().child(neo_image_thumbnail(PathBufSource(t.clone()), 48.)),
+                    format!("thumb-{}", t.display()), 200, 0., 0.,
+                ),
                 None => entry_icon(entry, 48., halo),
             })
             .child(
@@ -2186,7 +2818,10 @@ impl Neo {
             .when(!selected, |d| d.hover(|s| s.bg(container_low())))
             .when(self.is_cut(&entry.path), |d| d.opacity(0.45))
             .child(match thumb {
-                Some(t) => neo_image_thumbnail(PathBufSource(t), 22.).into_any_element(),
+                Some(t) => anim_fade_slide(
+                    div().child(neo_image_thumbnail(PathBufSource(t.clone()), 22.)),
+                    format!("thumb-s-{}", t.display()), 200, 0., 0.,
+                ),
                 None => entry_icon(entry, 21., halo),
             })
             .child(div().flex_1().min_w_0().truncate().text_size(px(13.))
@@ -2220,7 +2855,7 @@ impl Neo {
         ("Dokumen".into(), IconName::FileText, home.join("Documents")),
         ("Unduhan".into(), IconName::CircleArrowDown, home.join("Downloads")),
         ("Proyek".into(), IconName::Code, home.join("Projects")),
-        ("Tempat Sampah".into(), IconName::Trash, home.join(".local/share/Trash/files")),
+        ("Tempat Sampah".into(), IconName::Trash, trash_files_dir()),
     ].into_iter().filter(|(label, _, p)| label == "Terbaru" || p.is_dir()).collect();
 
     let locations: Vec<(String, IconName, PathBuf, bool)> = self.mounts.iter()
@@ -2407,7 +3042,7 @@ impl Neo {
             .child(icon(ic, 17., if active { primary() } else { on_variant() }))
     };
     let seg = |id: &'static str, ic: IconName, label: &'static str, active: bool| {
-        div().id(id)
+        div().id(SharedString::from(format!("{id}-{active}")))
             .flex().items_center().gap_1p5().px_2p5().py_1().rounded(px(6.))
             .cursor_pointer()
             .when(active, |d| d.bg(surface()).shadow_sm())
@@ -2473,6 +3108,21 @@ impl Neo {
         .flex_none().flex().items_center().gap_2().px_3().py_2()
         .bg(surface()).border_b_1().border_color(rgba(0xd2d2d7cc))
         .child(
+            div().id("toggle-sidebar").size(px(28.)).rounded(px(6.))
+                .flex().items_center().justify_center().cursor_pointer()
+                .when(self.show_sidebar, |d| d.bg(primary_container()))
+                .hover(|st| st.bg(container_low()))
+                .child(
+                    div().w(px(17.)).h(px(15.)).rounded(px(3.))
+                        .border_2()
+                        .border_color(if self.show_sidebar { primary() } else { on_variant() })
+                        .flex()
+                        .child(div().w(px(5.)).h_full()
+                            .bg(if self.show_sidebar { primary() } else { on_variant() })),
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
+        )
+        .child(
             div().id("nav-back").size(px(28.)).rounded(px(6.))
                 .flex().items_center().justify_center()
                 .when(can_back, |d| d.cursor_pointer().hover(|s| s.bg(container_low())))
@@ -2488,7 +3138,12 @@ impl Neo {
                     if can_fwd { on_surface() } else { rgba(0x51515455).into() }))
                 .on_click(cx.listener(|this, _, _, cx| this.go_history(1, cx))),
         )
-        .child(breadcrumb)
+        .child(anim_fade_slide(
+            div().flex_1().min_w_0().flex().child(breadcrumb),
+            format!("crumb-{}-{}-{}", self.cwd.display(), self.recent_mode,
+                self.tag_filter.clone().unwrap_or_default()),
+            200, 8., 0.,
+        ))
         .child(divider())
         .child(
             div().flex().items_center().gap_0p5().p_0p5().rounded(px(8.))
@@ -2925,39 +3580,68 @@ impl Neo {
         let sel_is_archive = sel_entry.as_ref()
             .map(|e| !e.is_dir && is_archive(&e.path)).unwrap_or(false);
         let can_paste = self.clipboard.is_some();
-        type MenuItem = (MenuAction, &'static str, IconName, &'static str, bool);
+        type MenuItem = (MenuAction, String, IconName, &'static str, bool);
         let mut items: Vec<MenuItem> = Vec::new();
         let mut more: Vec<MenuItem> = Vec::new();
         if on_item && has_sel {
-            items.push((MenuAction::Open, "Buka", IconName::FolderOpen, "Enter", false));
-            items.push((MenuAction::OpenNewTab, "Buka di Tab Baru", IconName::SquarePlus, "Ctrl+T", false));
-            items.push((MenuAction::Copy, "Salin", IconName::Copy, "Ctrl+C", false));
-            items.push((MenuAction::Cut, "Potong", IconName::Scissors, "Ctrl+X", false));
-            items.push((MenuAction::Paste, "Tempel", IconName::ClipboardPaste, "Ctrl+V", !can_paste));
-            items.push((MenuAction::Rename, "Ganti Nama", IconName::Pencil, "F2", false));
-            items.push((MenuAction::Trash, "Pindahkan ke Sampah", IconName::Trash, "Del", false));
+            items.push((MenuAction::Open, "Buka".into(), IconName::FolderOpen, "Enter", false));
+            items.push((MenuAction::OpenNewTab, "Buka di Tab Baru".into(), IconName::SquarePlus, "Ctrl+T", false));
+            items.push((MenuAction::Copy, "Salin".into(), IconName::Copy, "Ctrl+C", false));
+            items.push((MenuAction::Cut, "Potong".into(), IconName::Scissors, "Ctrl+X", false));
+            items.push((MenuAction::Paste, "Tempel".into(), IconName::ClipboardPaste, "Ctrl+V", !can_paste));
+            items.push((MenuAction::Rename, "Ganti Nama".into(), IconName::Pencil, "F2", false));
+            items.push((MenuAction::Trash, "Pindahkan ke Sampah".into(), IconName::Trash, "Del", false));
             if sel_is_file {
-                more.push((MenuAction::OpenWith, "Buka Dengan…", IconName::AppWindow, "", false));
+                more.push((MenuAction::OpenWith, "Buka Dengan…".into(), IconName::AppWindow, "", false));
             }
             if sel_is_archive {
-                more.push((MenuAction::Extract, "Ekstrak di Sini", IconName::PackageOpen, "", false));
+                more.push((MenuAction::Extract, "Ekstrak di Sini".into(), IconName::PackageOpen, "", false));
             }
-            more.push((MenuAction::AddBookmark, "Tambah Bookmark", IconName::Bookmark, "Ctrl+D", false));
-            more.push((MenuAction::OpenTerminal, "Buka di Terminal", IconName::Terminal, "", false));
-            more.push((MenuAction::CopyPath, "Salin Jalur", IconName::Link, "", false));
-            more.push((MenuAction::CompressZip, "Kompres ke ZIP", IconName::Archive, "", false));
-            more.push((MenuAction::CompressTarGz, "Kompres ke tar.gz", IconName::Archive, "", false));
-            more.push((MenuAction::Properties, "Properti", IconName::Info, "Alt+Enter", false));
-            more.push((MenuAction::DeleteForever, "Hapus Permanen", IconName::CircleX, "Shift+Del", false));
+            more.push((MenuAction::AddBookmark, "Tambah Bookmark".into(), IconName::Bookmark, "Ctrl+D", false));
+            more.push((MenuAction::OpenTerminal, "Buka di Terminal".into(), IconName::Terminal, "", false));
+            more.push((MenuAction::CopyPath, "Salin Jalur".into(), IconName::Link, "", false));
+            more.push((MenuAction::CompressZip, "Kompres ke ZIP".into(), IconName::Archive, "", false));
+            more.push((MenuAction::CompressTarGz, "Kompres ke tar.gz".into(), IconName::Archive, "", false));
+            more.push((MenuAction::QuickLook, "Pratinjau Cepat".into(), IconName::Eye, "Space", false));
+            for (ix, app) in self.browsers.iter().enumerate() {
+                more.push((MenuAction::OpenBrowser(ix),
+                    format!("Buka di {}", app.name), IconName::Globe, "", false));
+            }
+            more.push((MenuAction::Duplicate, "Duplikat".into(), IconName::CopyPlus, "", false));
+            more.push((MenuAction::MakeSymlink, "Buat Tautan Simbolik".into(), IconName::Link2, "", false));
+            if self.selected.len() > 1 {
+                more.push((MenuAction::BulkRename, "Ganti Nama Massal…".into(), IconName::PencilRuler, "", false));
+            }
+            more.push((MenuAction::CopyUri, "Salin URI file://".into(), IconName::Link, "", false));
+            more.push((MenuAction::CopyName, "Salin Nama".into(), IconName::Type, "", false));
+            if sel_is_file {
+                more.push((MenuAction::Checksum, "Salin SHA256".into(), IconName::Hash, "", false));
+            }
+            more.push((MenuAction::CompressZst, "Kompres ke tar.zst (tercepat)".into(), IconName::Zap, "", false));
+            more.push((MenuAction::Compress7z, "Kompres ke 7z (terkecil)".into(), IconName::Archive, "", false));
+            if self.in_trash() {
+                more.push((MenuAction::RestoreTrash, "Pulihkan".into(), IconName::Undo2, "", false));
+                more.push((MenuAction::EmptyTrash, "Kosongkan Sampah".into(), IconName::Trash, "", false));
+            }
+            more.push((MenuAction::Properties, "Properti".into(), IconName::Info, "Alt+Enter", false));
+            more.push((MenuAction::DeleteForever, "Hapus Permanen".into(), IconName::CircleX, "Shift+Del", false));
         } else {
-            items.push((MenuAction::Paste, "Tempel", IconName::ClipboardPaste, "Ctrl+V", !can_paste));
-            items.push((MenuAction::NewFolder, "Folder Baru", IconName::FolderPlus, "Ctrl+Shift+N", false));
-            items.push((MenuAction::SelectAll, "Pilih Semua", IconName::SquareCheck, "Ctrl+A", false));
-            items.push((MenuAction::Refresh, "Muat Ulang", IconName::RefreshCw, "Ctrl+R", false));
-            more.push((MenuAction::OpenTerminal, "Buka di Terminal", IconName::Terminal, "", false));
-            more.push((MenuAction::CopyPath, "Salin Jalur Folder", IconName::Link, "", false));
-            more.push((MenuAction::AddBookmark, "Bookmark Folder Ini", IconName::Bookmark, "Ctrl+D", false));
-            more.push((MenuAction::Properties, "Properti Folder", IconName::Info, "Alt+Enter", false));
+            items.push((MenuAction::Paste, "Tempel".into(), IconName::ClipboardPaste, "Ctrl+V", !can_paste));
+            items.push((MenuAction::NewFolder, "Folder Baru".into(), IconName::FolderPlus, "Ctrl+Shift+N", false));
+            items.push((MenuAction::SelectAll, "Pilih Semua".into(), IconName::SquareCheck, "Ctrl+A", false));
+            items.push((MenuAction::Refresh, "Muat Ulang".into(), IconName::RefreshCw, "Ctrl+R", false));
+            more.push((MenuAction::OpenTerminal, "Buka di Terminal".into(), IconName::Terminal, "", false));
+            more.push((MenuAction::CopyPath, "Salin Jalur Folder".into(), IconName::Link, "", false));
+            more.push((MenuAction::AddBookmark, "Bookmark Folder Ini".into(), IconName::Bookmark, "Ctrl+D", false));
+            for (ix, app) in self.browsers.iter().enumerate() {
+                more.push((MenuAction::OpenBrowser(ix),
+                    format!("Buka Folder di {}", app.name), IconName::Globe, "", false));
+            }
+            more.push((MenuAction::CopyUri, "Salin URI Folder".into(), IconName::Link, "", false));
+            if self.in_trash() {
+                more.push((MenuAction::EmptyTrash, "Kosongkan Sampah".into(), IconName::Trash, "", false));
+            }
+            more.push((MenuAction::Properties, "Properti Folder".into(), IconName::Info, "Alt+Enter", false));
         }
         let row_h = 32.;
         let menu_w = 244.;
@@ -3006,8 +3690,9 @@ impl Neo {
                     this.menu_sub_open = false;
                     cx.notify();
                 }))
-                .child(
-                    div().absolute().left(px(x)).top(px(y)).w(px(menu_w))
+                .child(anim_fade_slide(
+                    div().absolute().left(px(x)).top(px(y)).w(px(menu_w)).child(
+                    div().w_full()
                         .flex().flex_col().p_1p5().gap_0p5()
                         .rounded(px(10.)).bg(surface())
                         .border_1().border_color(outline()).shadow_lg()
@@ -3033,15 +3718,18 @@ impl Neo {
                                     this.menu_sub_open = !this.menu_sub_open;
                                     cx.notify();
                                 })),
-                        ),
-                )
-                .when(sub_open, |d| d.child(
-                    div().absolute().left(px(sub_x)).top(px(sub_y)).w(px(menu_w))
+                        )),
+                    format!("menu-{x:.0}-{y:.0}"), 160, 0., 6.,
+                ))
+                .when(sub_open, |d| d.child(anim_fade_slide(
+                    div().absolute().left(px(sub_x)).top(px(sub_y)).w(px(menu_w)).child(
+                    div().w_full()
                         .flex().flex_col().p_1p5().gap_0p5()
                         .rounded(px(10.)).bg(surface())
                         .border_1().border_color(outline()).shadow_lg()
-                        .children(more.into_iter().map(|item| render_item(cx, item))),
-                ))
+                        .children(more.into_iter().map(|item| render_item(cx, item)))),
+                    format!("submenu-{sub_x:.0}-{sub_y:.0}"), 160, 6., 0.,
+                )))
                 .into_any_element(),
         );
     }
@@ -3055,7 +3743,7 @@ impl Neo {
         overlays.push(
             div().absolute().inset_0().flex().items_center().justify_center()
                 .bg(rgba(0x00000040))
-                .child(
+                .child(anim_fade_slide(div().child(
                     div().w(px(360.)).flex().flex_col().gap_3().p_4()
                         .rounded(px(12.)).bg(surface()).shadow_lg()
                         .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD)
@@ -3080,7 +3768,7 @@ impl Neo {
                                         .on_click(cx.listener(|this, _, _, cx| this.commit_rename(cx))),
                                 ),
                         ),
-                )
+                ), "dlg".into(), 180, 0., 10.))
                 .into_any_element(),
         );
     }
@@ -3094,7 +3782,7 @@ impl Neo {
         overlays.push(
             div().absolute().inset_0().flex().items_center().justify_center()
                 .bg(rgba(0x00000040))
-                .child(
+                .child(anim_fade_slide(div().child(
                     div().w(px(380.)).flex().flex_col().gap_3().p_4()
                         .rounded(px(12.)).bg(surface()).shadow_lg()
                         .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD)
@@ -3123,7 +3811,7 @@ impl Neo {
                                         })),
                                 ),
                         ),
-                )
+                ), "dlg".into(), 180, 0., 10.))
                 .into_any_element(),
         );
     }
@@ -3141,7 +3829,7 @@ impl Neo {
         overlays.push(
             div().absolute().inset_0().flex().items_center().justify_center()
                 .bg(rgba(0x00000040))
-                .child(
+                .child(anim_fade_slide(div().child(
                     div().w(px(400.)).max_h(px(520.)).flex().flex_col().gap_3().p_4()
                         .rounded(px(12.)).bg(surface()).shadow_lg()
                         .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD)
@@ -3211,17 +3899,16 @@ impl Neo {
                                         })),
                                 ),
                         ),
-                )
+                ), "dlg".into(), 180, 0., 10.))
                 .into_any_element(),
         );
     }
 
     if let Some(path) = &self.properties {
-        use std::os::unix::fs::{MetadataExt, PermissionsExt};
         let path = path.clone();
         let md = std::fs::metadata(&path).ok();
         let is_dir = path.is_dir();
-        let mode = md.as_ref().map(|m| m.mode()).unwrap_or(0);
+        let mode = md.as_ref().map(|m| mode_of(m)).unwrap_or(0);
         let size_text = if is_dir {
             match self.props_size {
                 Some((bytes, count)) => format!("{} ({count} item)", fmt_size(bytes)),
@@ -3246,7 +3933,7 @@ impl Neo {
         overlays.push(
             div().absolute().inset_0().flex().items_center().justify_center()
                 .bg(rgba(0x00000040))
-                .child(
+                .child(anim_fade_slide(div().child(
                     div().w(px(420.)).flex().flex_col().gap_3().p_4()
                         .rounded(px(12.)).bg(surface()).shadow_lg()
                         .child(
@@ -3308,10 +3995,14 @@ impl Neo {
                                                     .text_color(on_surface()).child(plabel))
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     let new_mode = if on { mode & !flag } else { mode | flag };
-                                                    let _ = std::fs::set_permissions(
-                                                        &path,
-                                                        std::fs::Permissions::from_mode(new_mode & 0o7777),
-                                                    );
+                                                    #[cfg(unix)]
+                                                    {
+                                                        use std::os::unix::fs::PermissionsExt;
+                                                        let _ = std::fs::set_permissions(
+                                                            &path,
+                                                            std::fs::Permissions::from_mode(new_mode & 0o7777),
+                                                        );
+                                                    }
                                                     this.reload();
                                                     cx.notify();
                                                 }))
@@ -3345,7 +4036,7 @@ impl Neo {
                                         })),
                                 ),
                         ),
-                )
+                ), "dlg".into(), 180, 0., 10.))
                 .into_any_element(),
         );
     }
@@ -3363,8 +4054,8 @@ impl Neo {
                     this.sort_menu_open = false;
                     cx.notify();
                 }))
-                .child(
-                    div().absolute().right(px(260.)).top(px(96.)).w(px(230.))
+                .child(anim_fade_slide(div().absolute().right(px(260.)).top(px(96.)).w(px(230.)).child(
+                    div().w_full()
                         .flex().flex_col().p_1p5().gap_0p5()
                         .rounded(px(10.)).bg(surface())
                         .border_1().border_color(outline()).shadow_lg()
@@ -3423,7 +4114,7 @@ impl Neo {
                                     cx.notify();
                                 })),
                         ),
-                )
+                ), "sort-menu".into(), 160, 0., 6.))
                 .into_any_element(),
         );
     }
@@ -3440,8 +4131,9 @@ impl Neo {
             format!("{done} / {total} · {:.0}%", frac * 100.0)
         };
         let job = job.clone();
-        overlays.push(
-            div().absolute().right(px(16.)).bottom(px(44.)).w(px(320.))
+        overlays.push(anim_fade_slide(
+            div().absolute().right(px(16.)).bottom(px(44.)).w(px(320.)).child(
+            div().w_full()
                 .flex().flex_col().gap_2().p_3()
                 .rounded(px(12.)).bg(surface())
                 .border_1().border_color(outline()).shadow_lg()
@@ -3465,9 +4157,9 @@ impl Neo {
                         .child(div().h_full().rounded_full().bg(primary())
                             .w(relative(frac))),
                 )
-                .child(div().text_size(px(12.)).text_color(on_variant()).child(detail))
-                .into_any_element(),
-        );
+                .child(div().text_size(px(12.)).text_color(on_variant()).child(detail))),
+            "job-card".into(), 240, 0., 16.,
+        ));
     }
 
     overlays
@@ -3475,6 +4167,109 @@ impl Neo {
 
     fn render_overlays(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut overlays = self.overlay_menu(window, cx);
+        if self.palette_open {
+            let q = self.palette_query.to_ascii_lowercase();
+            let cmds: Vec<(&'static str, &'static str)> = PALETTE_COMMANDS.iter()
+                .filter(|(_, label)| q.is_empty()
+                    || label.to_ascii_lowercase().contains(&q))
+                .cloned().collect();
+            overlays.push(
+                div().absolute().inset_0().flex().justify_center()
+                    .bg(rgba(0x00000040))
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        this.palette_open = false;
+                        cx.notify();
+                    }))
+                    .child(anim_fade_slide(div().mt(px(90.)).child(
+                        div().w(px(520.)).flex().flex_col().gap_2().p_3()
+                            .rounded(px(14.)).bg(surface()).shadow_lg()
+                            .child(Input::new(&self.palette_input))
+                            .children(cmds.into_iter().take(12).map(|(cmd, label)| {
+                                div().id(SharedString::from(format!("pal-{cmd}")))
+                                    .flex().items_center().gap_2().px_2().py_1p5()
+                                    .rounded(px(6.)).cursor_pointer()
+                                    .hover(|st| st.bg(primary_container()))
+                                    .child(icon(IconName::ChevronRight, 14., on_variant()))
+                                    .child(div().text_size(px(13.)).text_color(on_surface())
+                                        .child(label))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.run_palette_command(cmd, window, cx);
+                                    }))
+                            })),
+                    ), "palette".into(), 180, 0., 10.))
+                    .into_any_element(),
+            );
+        }
+        if self.bulk_open {
+            let count = self.selected.len();
+            overlays.push(
+                div().absolute().inset_0().flex().items_center().justify_center()
+                    .bg(rgba(0x00000040))
+                    .child(anim_fade_slide(div().child(
+                        div().w(px(380.)).flex().flex_col().gap_3().p_4()
+                            .rounded(px(12.)).bg(surface()).shadow_lg()
+                            .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD)
+                                .text_color(on_surface())
+                                .child(format!("Ganti Nama Massal ({count} berkas)")))
+                            .child(div().text_size(px(12.)).text_color(on_variant())
+                                .child("Hasil: Awalan-01, Awalan-02, … ekstensi dipertahankan."))
+                            .child(Input::new(&self.bulk_input))
+                            .child(div().flex().justify_end().gap_2()
+                                .child(div().id("bulk-cancel").px_3().py_1p5().rounded(px(6.))
+                                    .bg(sidebar_bg()).cursor_pointer()
+                                    .hover(|st| st.bg(container_high()))
+                                    .text_size(px(13.)).text_color(on_surface()).child("Batal")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.bulk_open = false;
+                                        cx.notify();
+                                    })))
+                                .child(div().id("bulk-ok").px_3().py_1p5().rounded(px(6.))
+                                    .bg(primary()).cursor_pointer()
+                                    .hover(|st| st.bg(rgb(0x004999)))
+                                    .text_size(px(13.)).font_weight(FontWeight::MEDIUM)
+                                    .text_color(rgb(0xffffff)).child("Terapkan")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.apply_bulk_rename(cx);
+                                    })))),
+                    ), "bulk".into(), 180, 0., 10.))
+                    .into_any_element(),
+            );
+        }
+        if self.quicklook {
+            if let Some(entry) = self.selected_entry() {
+                let thumb = self.thumbs.get(&entry.path).cloned();
+                overlays.push(
+                    div().absolute().inset_0().flex().items_center().justify_center()
+                        .bg(rgba(0x00000066))
+                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            this.quicklook = false;
+                            cx.notify();
+                        }))
+                        .child(anim_fade_slide(div().child(
+                            div().w(px(560.)).flex().flex_col().gap_3().p_4()
+                                .rounded(px(14.)).bg(surface()).shadow_lg()
+                                .child(match thumb {
+                                    Some(t) => div().flex().justify_center()
+                                        .child(img(t).max_w(px(520.)).h(px(340.))
+                                            .object_fit(ObjectFit::Contain))
+                                        .into_any_element(),
+                                    None => div().flex().justify_center().py_6()
+                                        .child(entry_icon(&entry, 96., rgb(0xffffff)))
+                                        .into_any_element(),
+                                })
+                                .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(on_surface()).child(entry.name.clone()))
+                                .child(div().text_size(px(12.)).text_color(on_variant())
+                                    .child(format!("{} · {} · {}",
+                                        entry.kind,
+                                        if entry.is_dir { "Folder".into() }
+                                            else { fmt_size(entry.size) },
+                                        fmt_time(entry.modified)))),
+                        ), "quicklook".into(), 180, 0., 10.))
+                        .into_any_element(),
+                );
+            }
+        }
         overlays.extend(self.overlay_dialogs(window, cx));
         overlays.extend(self.overlay_open_props(window, cx));
         overlays.extend(self.overlay_sort_job(window, cx));
@@ -3521,8 +4316,10 @@ impl Render for Neo {
         self.ensure_thumbs(cx);
         let width = f32::from(window.bounds().size.width);
         // sidebar 240 + inspector 240 (if shown) + horizontal padding 48
+        self.persist_settings();
         let inspector_w = if self.show_inspector { 240. } else { 0. };
-        let avail_w = (width - 240. - inspector_w - 48.).max(150.);
+        let sidebar_w = if self.show_sidebar { 240. } else { 0. };
+        let avail_w = (width - sidebar_w - inspector_w - 48.).max(150.);
         let cols = ((avail_w / 138.).floor() as usize).clamp(1, 12);
         let tile_w = ((avail_w - (cols.saturating_sub(1)) as f32 * 8.) / cols as f32).max(110.);
         if cols != self.grid_cols {
@@ -3594,6 +4391,36 @@ impl Render for Neo {
                     }
                     return;
                 }
+                if this.palette_open {
+                    match ks.key.as_str() {
+                        "escape" => { this.palette_open = false; cx.notify(); }
+                        "enter" => {
+                            let q = this.palette_query.to_ascii_lowercase();
+                            if let Some((cmd, _)) = PALETTE_COMMANDS.iter()
+                                .find(|(_, label)| label.to_ascii_lowercase().contains(&q)) {
+                                let cmd = *cmd;
+                                this.run_palette_command(cmd, window, cx);
+                            }
+                        }
+                        _ => {}
+                    }
+                    return;
+                }
+                if this.bulk_open {
+                    match ks.key.as_str() {
+                        "enter" => this.apply_bulk_rename(cx),
+                        "escape" => { this.bulk_open = false; cx.notify(); }
+                        _ => {}
+                    }
+                    return;
+                }
+                if this.quicklook {
+                    if ks.key == "escape" || ks.key == "space" {
+                        this.quicklook = false;
+                        cx.notify();
+                    }
+                    return;
+                }
                 if this.menu.is_some() && ks.key == "escape" {
                     this.menu = None;
                     cx.notify();
@@ -3625,6 +4452,17 @@ impl Render for Neo {
                     }
                     "r" if ctrl => { this.reload(); cx.notify(); }
                     "i" if ctrl => { this.show_inspector = !this.show_inspector; cx.notify(); }
+                    "b" if ctrl => this.toggle_sidebar(cx),
+                    "p" if ctrl && ks.modifiers.shift => {
+                        this.palette_open = true;
+                        this.palette_query.clear();
+                        this.palette_input.update(cx, |state, cx| {
+                            state.set_value("", window, cx);
+                            state.focus(window, cx);
+                        });
+                        cx.notify();
+                    }
+                    "space" if !ctrl => { this.quicklook = true; cx.notify(); }
                     "l" if ctrl => {
                         this.editing_path = true;
                         let cwd = this.cwd.display().to_string();
@@ -3684,7 +4522,20 @@ impl Render for Neo {
                     _ => {}
                 }
             }))
-            .child(sidebar)
+            .child({
+                let open = self.show_sidebar;
+                div().flex_none().h_full().overflow_hidden()
+                    .child(sidebar)
+                    .with_animation(
+                        SharedString::from(format!("sidebar-{}", self.sidebar_anim)),
+                        Animation::new(std::time::Duration::from_millis(240))
+                            .with_easing(ease_out),
+                        move |el, delta| {
+                            let w = if open { 240. * delta } else { 240. * (1.0 - delta) };
+                            el.w(px(w)).opacity(if open { delta } else { 1.0 - delta })
+                        },
+                    )
+            })
             .child(
                 div().flex_1().min_w_0().h_full().flex().flex_col()
                     .child(toolbar)
@@ -3705,9 +4556,21 @@ impl Render for Neo {
                                         let target = this.cwd.clone();
                                         this.drop_into(target, ext.paths().to_vec(), true, cx);
                                     }))
-                                    .child(body),
+                                    .child(anim_fade_slide(
+                                        div().flex_1().min_h_0().flex().flex_col().child(body),
+                                        format!("body-{}-{:?}-{}-{}", self.cwd.display(),
+                                            self.view, self.recent_mode,
+                                            self.tag_filter.clone().unwrap_or_default()),
+                                        220, 14., 0.,
+                                    )),
                             )
-                            .when(self.show_inspector, |d| d.child(inspector)),
+                            .when(self.show_inspector, |d| d.child(anim_fade_slide(
+                                div().flex_none().h_full().flex().child(inspector),
+                                format!("insp-{}", self.selected.iter().next()
+                                    .map(|p| p.display().to_string())
+                                    .unwrap_or_else(|| self.cwd.display().to_string())),
+                                200, 12., 0.,
+                            ))),
                     )
                     .child(footer),
             )
@@ -3722,11 +4585,18 @@ fn info_row(label: &'static str, value: String) -> Div {
 }
 
 
+static PICKER: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 fn main() {
-    let start_path = std::env::args().nth(1).map(PathBuf::from)
+    let picker = std::env::args().any(|a| a == "--picker");
+    PICKER.store(picker, std::sync::atomic::Ordering::Relaxed);
+    let start_path = std::env::args().skip(1)
+        .find(|a| a != "--picker")
+        .map(PathBuf::from)
         .filter(|p| p.is_dir())
         .unwrap_or_else(home_dir);
-    if forward_to_running(&start_path) {
+    if !picker && forward_to_running(&start_path) {
         return;
     }
     let open_rx = Arc::new(Mutex::new(Some(spawn_instance_server())));
@@ -3737,6 +4607,7 @@ fn main() {
             let bounds = Bounds::centered(None, size(px(1280.), px(820.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                app_id: Some("neo".into()),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Neo".into()),
                     appears_transparent: false,
