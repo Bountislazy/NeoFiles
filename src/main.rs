@@ -4273,7 +4273,7 @@ impl Neo {
                             .child(div().h(px(1.)).bg(outline()).my_2())
                             .child(section_label("Tentang"))
                             .child(div().px_2().py_1().text_size(px(12.)).text_color(on_variant())
-                                .child(format!("Neo Files 0.1.0 — Rust + GPUI. Tema aktif: {}. Pengaturan tersimpan di {}.",
+                                .child(format!("Neo Files 0.2.0 — Rust + GPUI. Tema aktif: {}. Pengaturan tersimpan di {}.",
                                     THEMES[self.theme_ix].name,
                                     settings_file().display()))),
                         ),
