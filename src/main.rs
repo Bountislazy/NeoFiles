@@ -85,6 +85,7 @@ struct Entry {
     locked: bool,
     size: u64,
     modified: Option<SystemTime>,
+    created: Option<SystemTime>,
     mode: u32,
     kind: &'static str,
 }
@@ -137,6 +138,7 @@ fn entry_from_dir(item: &std::fs::DirEntry) -> Entry {
         name: item.file_name().to_string_lossy().into_owned(),
         size: md.as_ref().map(|m| m.len()).unwrap_or(0),
         modified: md.as_ref().and_then(|m| m.modified().ok()),
+        created: md.as_ref().and_then(|m| m.created().ok()),
         mode: md.as_ref().map(|m| mode_of(m)).unwrap_or(0),
         kind: kind_of(&p, is_dir),
         path: p,
@@ -176,6 +178,35 @@ fn load_dir(path: &Path) -> Result<Vec<Entry>, String> {
 fn cmp_ci(a: &str, b: &str) -> std::cmp::Ordering {
     a.bytes().map(|c| c.to_ascii_lowercase())
         .cmp(b.bytes().map(|c| c.to_ascii_lowercase()))
+}
+
+/// Urutan alami: file2 < file10, case-insensitive.
+fn cmp_natural(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let (ab, bb) = (a.as_bytes(), b.as_bytes());
+    let (mut i, mut j) = (0, 0);
+    while i < ab.len() && j < bb.len() {
+        if ab[i].is_ascii_digit() && bb[j].is_ascii_digit() {
+            let (mut na, mut nb) = (0u64, 0u64);
+            while i < ab.len() && ab[i].is_ascii_digit() {
+                na = na.saturating_mul(10).saturating_add((ab[i] - b'0') as u64);
+                i += 1;
+            }
+            while j < bb.len() && bb[j].is_ascii_digit() {
+                nb = nb.saturating_mul(10).saturating_add((bb[j] - b'0') as u64);
+                j += 1;
+            }
+            match na.cmp(&nb) {
+                Ordering::Equal => continue,
+                other => return other,
+            }
+        }
+        match ab[i].to_ascii_lowercase().cmp(&bb[j].to_ascii_lowercase()) {
+            Ordering::Equal => { i += 1; j += 1; }
+            other => return other,
+        }
+    }
+    (ab.len() - i).cmp(&(bb.len() - j))
 }
 
 fn fmt_size(bytes: u64) -> String {
@@ -875,7 +906,7 @@ fn load_settings() -> HashMap<String, String> {
 
 // ------------------------------------------------------------------- sort/recent/search
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum SortMode { Name, Date, Size, Kind }
+enum SortMode { Name, Date, Created, Size, Kind, Extension }
 
 impl SortMode {
     fn label(self) -> &'static str {
@@ -884,6 +915,8 @@ impl SortMode {
             SortMode::Date => "Tanggal Diubah",
             SortMode::Size => "Ukuran",
             SortMode::Kind => "Jenis",
+            SortMode::Created => "Tanggal Dibuat",
+            SortMode::Extension => "Ekstensi",
         }
     }
 }
@@ -898,6 +931,7 @@ fn entry_of(path: PathBuf) -> Option<Entry> {
             .unwrap_or_else(|| path.display().to_string()),
         size: md.len(),
         modified: md.modified().ok(),
+        created: md.created().ok(),
         mode: mode_of(&md),
         kind: kind_of(&path, is_dir),
         path,
@@ -1523,6 +1557,8 @@ impl Neo {
             busy: None,
             sort: match saved.get("sort").map(|v| v.as_str()) {
                 Some("date") => SortMode::Date,
+                Some("created") => SortMode::Created,
+                Some("extension") => SortMode::Extension,
                 Some("size") => SortMode::Size,
                 Some("kind") => SortMode::Kind,
                 _ => SortMode::Name,
@@ -1719,11 +1755,22 @@ impl Neo {
             vis.sort_unstable_by(|&a, &b| {
                 let (ea, eb) = (&entries[a], &entries[b]);
                 let base = match sort {
-                    SortMode::Name => cmp_ci(&ea.name, &eb.name),
-                    SortMode::Date => ea.modified.cmp(&eb.modified),
-                    SortMode::Size => ea.size.cmp(&eb.size),
+                    SortMode::Name => cmp_natural(&ea.name, &eb.name),
+                    SortMode::Date => ea.modified.cmp(&eb.modified)
+                        .then_with(|| cmp_natural(&ea.name, &eb.name)),
+                    SortMode::Created => ea.created.cmp(&eb.created)
+                        .then_with(|| cmp_natural(&ea.name, &eb.name)),
+                    SortMode::Size => ea.size.cmp(&eb.size)
+                        .then_with(|| cmp_natural(&ea.name, &eb.name)),
                     SortMode::Kind => ea.kind.cmp(&eb.kind)
-                        .then_with(|| cmp_ci(&ea.name, &eb.name)),
+                        .then_with(|| cmp_natural(&ea.name, &eb.name)),
+                    SortMode::Extension => {
+                        let ext = |e: &Entry| e.path.extension()
+                            .map(|x| x.to_string_lossy().to_ascii_lowercase())
+                            .unwrap_or_default();
+                        ext(ea).cmp(&ext(eb))
+                            .then_with(|| cmp_natural(&ea.name, &eb.name))
+                    }
                 };
                 let base = if desc { base.reverse() } else { base };
                 if folders_first {
@@ -1740,7 +1787,7 @@ impl Neo {
 
     fn rebuild_grid_sizes(&mut self) {
         let rows = self.visible.len().div_ceil(self.grid_cols.max(1));
-        self.grid_sizes = Rc::new(vec![size(px(600.), px(136.)); rows]);
+        self.grid_sizes = Rc::new(vec![size(px(600.), px(116.)); rows]);
     }
 
 
@@ -2454,6 +2501,7 @@ impl Neo {
             self.show_hidden as u8, self.show_inspector as u8,
             self.show_sidebar as u8,
             match self.sort { SortMode::Name => "name", SortMode::Date => "date",
+                SortMode::Created => "created", SortMode::Extension => "extension",
                 SortMode::Size => "size", SortMode::Kind => "kind" },
             self.sort_desc as u8, self.folders_first as u8,
         );
@@ -2782,8 +2830,8 @@ impl Neo {
         let halo = if selected { rgb(0xeff6ff) } else { rgb(0xffffff) };
         let thumb = self.thumbs.get(&entry.path).cloned();
         let el = div().id(SharedString::from(format!("tile-{}", entry.path.display())))
-            .flex_none().w(px(tile_w)).h(px(128.))
-            .flex().flex_col().items_center().justify_start().gap_2().p_3()
+            .flex_none().w(px(tile_w)).h(px(112.))
+            .flex().flex_col().items_center().justify_start().gap_1p5().px_1().py_2()
             .rounded(px(12.)).cursor_pointer()
             .border_1().border_color(rgba(0x00000000))
             .when(selected, |d| d.bg(rgb(0xeff6ff)).border_color(rgb(0x288eff)))
@@ -3246,8 +3294,8 @@ impl Neo {
                 range.map(|row| {
                     let start = row * cols;
                     let end = (start + cols).min(this.visible.len());
-                    div().w_full().h(px(136.)).px_4()
-                        .flex().items_start().gap_2()
+                    div().w_full().h(px(116.)).px_3()
+                        .flex().items_start().gap_1()
                         .children((start..end).map(|vi| {
                             let entry = this.entries[this.visible[vi]].clone();
                             this.entry_tile(&entry, tile_w, cx)
@@ -3256,30 +3304,53 @@ impl Neo {
             },
         )
         .track_scroll(&self.grid_scroll)
-        .flex_1().min_h_0().pt_4().pb_6()
+        .flex_1().min_h_0().pt_3().pb_4()
         .into_any_element()
     } else {
         div().flex_1().min_h_0().flex().flex_col()
             .child(
-                div().flex_none().flex().items_center().gap_2().px_3().py_2()
-                    .border_b_1().border_color(rgba(0xd2d2d7cc))
-                    .child(div().w(px(21.)).flex_none())
-                    .child(div().flex_1().min_w_0().text_size(px(11.))
-                        .font_weight(FontWeight::SEMIBOLD).text_color(on_variant())
-                        .child("Nama"))
-                    .child(div().flex_none().w(px(150.)).text_size(px(11.))
-                        .font_weight(FontWeight::SEMIBOLD).text_color(on_variant())
-                        .child("Tanggal Diubah"))
-                    .child(div().flex_none().w(px(90.)).text_right().text_size(px(11.))
-                        .font_weight(FontWeight::SEMIBOLD).text_color(on_variant())
-                        .child("Ukuran"))
-                    .child(div().flex_none().w(px(110.)).text_size(px(11.))
-                        .font_weight(FontWeight::SEMIBOLD).text_color(on_variant())
-                        .child("Izin"))
-                    .child(div().flex_none().w(px(130.)).text_size(px(11.))
-                        .font_weight(FontWeight::SEMIBOLD).text_color(on_variant())
-                        .child("Jenis")),
-            )
+                {
+                    let header = |id: &'static str, label: &'static str,
+                                  mode: SortMode, w: Option<f32>, right: bool,
+                                  cx: &mut Context<Self>| {
+                        let active = self.sort == mode;
+                        div().id(id).flex_none()
+                            .when_some(w, |d, w| d.w(px(w)))
+                            .when(w.is_none(), |d| d.flex_1().min_w_0())
+                            .flex().items_center().gap_1().cursor_pointer()
+                            .when(right, |d| d.justify_end())
+                            .hover(|st| st.text_color(primary()))
+                            .child(div().text_size(px(11.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(if active { primary() } else { on_variant() })
+                                .child(label))
+                            .when(active, |d| d.child(icon(
+                                if self.sort_desc { IconName::ArrowDown } else { IconName::ArrowUp },
+                                11., primary())))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if this.sort == mode {
+                                    this.sort_desc = !this.sort_desc;
+                                } else {
+                                    this.sort = mode;
+                                    this.sort_desc = matches!(mode,
+                                        SortMode::Date | SortMode::Created | SortMode::Size);
+                                }
+                                this.refresh_visible();
+                                this.persist_settings();
+                                cx.notify();
+                            }))
+                    };
+                    div().flex_none().flex().items_center().gap_2().px_3().py_2()
+                        .border_b_1().border_color(rgba(0xd2d2d7cc))
+                        .child(div().w(px(21.)).flex_none())
+                        .child(header("hdr-name", "Nama", SortMode::Name, None, false, cx))
+                        .child(header("hdr-date", "Tanggal Diubah", SortMode::Date, Some(150.), false, cx))
+                        .child(header("hdr-size", "Ukuran", SortMode::Size, Some(90.), true, cx))
+                        .child(div().flex_none().w(px(110.)).text_size(px(11.))
+                            .font_weight(FontWeight::SEMIBOLD).text_color(on_variant())
+                            .child("Izin"))
+                        .child(header("hdr-kind", "Jenis", SortMode::Kind, Some(130.), false, cx))
+                })
             .child(
                 v_virtual_list(
                     cx.entity(), "list", self.item_sizes.clone(),
@@ -4060,7 +4131,7 @@ impl Neo {
                         .rounded(px(10.)).bg(surface())
                         .border_1().border_color(outline()).shadow_lg()
                         .child(section_label("Urutkan menurut"))
-                        .children([SortMode::Name, SortMode::Date, SortMode::Size, SortMode::Kind]
+                        .children([SortMode::Name, SortMode::Date, SortMode::Created, SortMode::Size, SortMode::Kind, SortMode::Extension]
                             .into_iter().map(|mode| {
                                 let active = self.sort == mode;
                                 div().id(SharedString::from(format!("sort-{}", mode.label())))
@@ -4078,7 +4149,7 @@ impl Neo {
                                             this.sort_desc = !this.sort_desc;
                                         } else {
                                             this.sort = mode;
-                                            this.sort_desc = mode == SortMode::Date || mode == SortMode::Size;
+                                            this.sort_desc = matches!(mode, SortMode::Date | SortMode::Created | SortMode::Size);
                                         }
                                         this.sort_menu_open = false;
                                         this.refresh_visible();
@@ -4320,8 +4391,8 @@ impl Render for Neo {
         let inspector_w = if self.show_inspector { 240. } else { 0. };
         let sidebar_w = if self.show_sidebar { 240. } else { 0. };
         let avail_w = (width - sidebar_w - inspector_w - 48.).max(150.);
-        let cols = ((avail_w / 138.).floor() as usize).clamp(1, 12);
-        let tile_w = ((avail_w - (cols.saturating_sub(1)) as f32 * 8.) / cols as f32).max(110.);
+        let cols = ((avail_w / 112.).floor() as usize).clamp(1, 16);
+        let tile_w = ((avail_w - (cols.saturating_sub(1)) as f32 * 4.) / cols as f32).max(96.);
         if cols != self.grid_cols {
             self.grid_cols = cols;
             self.rebuild_grid_sizes();
